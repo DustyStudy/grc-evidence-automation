@@ -86,6 +86,8 @@ The block above leaves out `provider`, `title`, `collected_at` and `data`, which
 | `coverage` | `--framework`, `--format text\|markdown`, `--check` validates the crosswalk only | `0`, or `1` when `--check` finds a mapping problem. |
 | `collectors`, `permissions` | `collectors --format text\|markdown` | `0` |
 
+`report` checks the run's record and manifest hashes before it renders, and refuses a run that fails. `--no-verify` renders it anyway with a warning on stderr. It doesn't check signatures or the chain; that's `verify`. A `--dry-run` with `signing` configured still calls `kms:Sign`, because the manifest is signed before delivery. A bad command line exits 2 (argparse).
+
 ### Draft narratives with Claude
 
 `grc-evidence narrate ./evidence --framework nist_800_53` drafts an implementation statement for each control that has automated evidence in the latest verified run: a status (implemented, partially implemented, not implemented, insufficient evidence), a narrative that cites its evidence, and the gaps, including the policy and manual evidence an assessor would still ask for. It prints Markdown, and the token count and estimated cost on stderr.
@@ -99,8 +101,6 @@ pip install --require-hashes -r requirements/requirements-ai.txt
 - A draft keeps only citations of records that were sent for that control, and the Markdown lists the real evidence IDs behind them. A reply with an unknown status or no valid citation is reported as not drafted rather than printed.
 - The Anthropic API is a commercial service. Don't run this on evidence from a GovCloud, CUI or FedRAMP-authorized environment unless your authorization covers that data flow.
 - The output is a draft for a person to check against the cited evidence, never evidence itself.
-
-`report` checks the run's record and manifest hashes before it renders, and refuses a run that fails. `--no-verify` renders it anyway with a warning on stderr. It doesn't check signatures or the chain; that's `verify`. A `--dry-run` with `signing` configured still calls `kms:Sign`, because the manifest is signed before delivery. A bad command line exits 2 (argparse).
 
 ## Configuration
 
