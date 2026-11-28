@@ -65,6 +65,24 @@ def test_payload_uses_aliases_and_leaves_out_accounts_resources_and_raw_data():
     assert payload["control"] == {"id": "SC-7", "title": row.title, "automated_status": "fail"}
 
 
+def test_aws_error_text_and_project_ids_are_masked():
+    denied = (
+        "AccessDenied: User: arn:aws-us-gov:sts::123456789012:assumed-role/reader/jdoe@example.com "
+        "is not authorized on 210987654321"
+    )
+    aws = _evidence("aws.kms", Status.ERROR, ["SC-7"], [Finding("aws.kms", denied, Severity.LOW)])
+    gcp = _evidence("gcp.firewall", Status.PASS, ["SC-7"])
+    gcp.account, gcp.summary = "acme-prod-1", "Project acme-prod-1 in 123456789012 checked"
+    row = next(r for r in narrate.rollup([aws, gcp], "nist_800_53") if r.control == "SC-7")
+
+    text = json.dumps(narrate.request(row, [aws, gcp], "nist_800_53")[0])
+
+    for secret in ("123456789012", "210987654321", "jdoe", "reader", "acme-prod-1", "arn:aws"):
+        assert secret not in text
+    assert "AccessDenied: User: <arn> is not authorized on <account>" in text
+    assert "Project <account> in <account> checked" in text
+
+
 def test_drafts_keep_only_valid_citations_and_skip_controls_without_evidence():
     sent = []
 

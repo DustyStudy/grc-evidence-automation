@@ -3,14 +3,16 @@
 One Claude Sonnet 5.5 request per control that has automated evidence. Claude gets the control's
 ID, title and rolled-up status, and for each evidence record mapped to it the collector, title,
 status, summary, collection time, region and finding messages, under an alias (E1, E2, ...).
-Account IDs, evidence IDs, finding resources and the raw ``data`` block are not sent; finding
-messages are, and can name resources. The output is a draft for a person to review, never
+Evidence IDs, finding resources and the raw ``data`` block are not sent. Account IDs and ARNs are
+masked in the text that is (an AWS error message quotes the caller's ARN); other names in finding
+messages, such as a bucket or user name, are sent as they are. The output is a draft for a person to review, never
 evidence itself.
 """
 
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -46,6 +48,8 @@ SCHEMA = {
     "additionalProperties": False,
 }
 
+ARN = re.compile(r"arn:[\w-]+:[^\s\"'\\,;)]+")
+
 Ask = Callable[[dict[str, Any]], tuple[dict[str, Any], tuple[int, int]]]
 
 
@@ -60,22 +64,34 @@ class Draft:
     error: str = ""
 
 
+def _masked(text: str, accounts: set[str]) -> str:
+    """``text`` without ARNs, 12-digit account IDs or any of ``accounts`` (GCP project IDs)."""
+    text = ARN.sub("<arn>", text)
+    for account in sorted(accounts, key=len, reverse=True):
+        text = text.replace(account, "<account>")
+    return re.sub(r"\d{12}", "<account>", text)
+
+
 def request(
     row: ControlStatus, evidence: list[Evidence], framework: str
 ) -> tuple[dict[str, Any], dict[str, str]]:
     """The payload for one control, and the alias -> evidence ID map that stays local."""
     mapped = [e for e in evidence if row.control in e.controls.get(framework, [])]
     aliases = {f"E{i}": e.id for i, e in enumerate(mapped, 1)}
+    accounts = {e.account for e in evidence if e.account}
     records = [
         {
             "alias": alias,
             "collector": e.collector,
-            "title": e.title,
+            "title": _masked(e.title, accounts),
             "status": e.status.value,
-            "summary": e.summary,
+            "summary": _masked(e.summary, accounts),
             "collected_at": e.collected_at,
             "region": e.region,
-            "findings": [{"severity": f.severity.value, "message": f.message} for f in e.findings],
+            "findings": [
+                {"severity": f.severity.value, "message": _masked(f.message, accounts)}
+                for f in e.findings
+            ],
         }
         for alias, e in zip(aliases, mapped, strict=True)
     ]
