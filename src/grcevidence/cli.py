@@ -19,6 +19,8 @@ from grcevidence.catalog import (
     validate_mapping,
 )
 from grcevidence.collectors.base import load_all
+from grcevidence.models import Evidence, RunManifest
+from grcevidence.narrate import cost, drafts_markdown, narrate
 from grcevidence.report import latest_run_dir, load_run, report_markdown, rollup, verify_run
 from grcevidence.runner import Config, ConfigError, aws_session, build_sinks, deliver, run
 from grcevidence.sinks import SinkError
@@ -111,7 +113,8 @@ def cmd_collect(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_report(args: argparse.Namespace) -> int:
+def _verified_run(args: argparse.Namespace) -> tuple[RunManifest, list[Evidence]] | int:
+    """Load the latest run under ``args.input``, refusing one whose hashes do not verify."""
     try:
         run_dir = latest_run_dir(Path(args.input))
         if args.no_verify:
@@ -130,15 +133,40 @@ def cmd_report(args: argparse.Namespace) -> int:
                     file=sys.stderr,
                 )
                 return 1
-        manifest, evidence = load_run(run_dir)
+        return load_run(run_dir)
     except (OSError, KeyError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+
+
+def cmd_report(args: argparse.Namespace) -> int:
+    loaded = _verified_run(args)
+    if isinstance(loaded, int):
+        return loaded
+    manifest, evidence = loaded
     if args.format == "json":
         print(json.dumps([r.__dict__ for r in rollup(evidence, args.framework)], indent=2))
     else:
         print(report_markdown(manifest, evidence, args.framework))
     return 0
+
+
+def cmd_narrate(args: argparse.Namespace) -> int:
+    loaded = _verified_run(args)
+    if isinstance(loaded, int):
+        return loaded
+    manifest, evidence = loaded
+    drafts, tokens = narrate(evidence, args.framework, args.control)
+    print(drafts_markdown(drafts, args.framework, manifest.run_id))
+    failed = [d.control for d in drafts if d.error]
+    print(
+        f"{len(drafts) - len(failed)}/{len(drafts)} controls drafted; "
+        f"{tokens[0]} input + {tokens[1]} output tokens (~${cost(tokens):.2f})",
+        file=sys.stderr,
+    )
+    if failed:
+        print(f"not drafted: {', '.join(failed)}", file=sys.stderr)
+    return 1 if failed or not drafts else 0
 
 
 def _download_s3(url: str, dest: Path) -> None:
@@ -248,6 +276,21 @@ def build_parser() -> argparse.ArgumentParser:
         help="render even if the run's hashes do not verify (prints a warning)",
     )
     r.set_defaults(func=cmd_report)
+
+    n = sub.add_parser(
+        "narrate",
+        help="Draft control implementation statements from a stored run with Claude "
+        "(needs the ai extra and ANTHROPIC_API_KEY).",
+    )
+    n.add_argument("input", help="run directory, or a parent of run directories (latest is used)")
+    n.add_argument("--framework", choices=FRAMEWORKS, default="nist_800_53")
+    n.add_argument("--control", action="append", help="draft only this control ID (repeatable)")
+    n.add_argument(
+        "--no-verify",
+        action="store_true",
+        help="draft even if the run's hashes do not verify (prints a warning)",
+    )
+    n.set_defaults(func=cmd_narrate)
 
     v = sub.add_parser(
         "verify", help="Verify stored runs: hashes, manifest signatures and the chain of runs."
