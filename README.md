@@ -82,8 +82,23 @@ The block above leaves out `provider`, `title`, `collected_at` and `data`, which
 | `collect` | `--config FILE` (YAML; without it: the current credentials' account, `us-east-1`, every collector). `--output DIR` writes to a local directory and replaces the config's sinks. `--only a,b` runs only those collector ids (it replaces `collectors.include`; `exclude` still applies). `--regions a,b` replaces the top-level `regions` (an account's own `regions` list still wins). `--dry-run` collects and prints but builds no sinks and writes nothing. `--fail-on-findings` exits 1 when any record is `fail` or `error`. | `0` delivered. `1` with `--fail-on-findings`, a record is `fail` or `error`. `2` config, input, signing or chain-read error, or no sink configured. `3` a sink failed (reported ahead of `1`). |
 | `verify` | `--key-id ARN`, `--skip-signature` (see [Integrity](#integrity-signing-chain-and-verify)) | `0` verified. `1` a problem was found. `2` the input couldn't be read. |
 | `report` | `--framework`, `--format markdown\|json`, `--no-verify` | `0` rendered. `1` the run's hashes don't verify, nothing rendered. `2` the input couldn't be read. |
+| `narrate` | `--framework` (default `nist_800_53`), `--control ID` (repeatable), `--no-verify`. Needs the `ai` extra and `ANTHROPIC_API_KEY` (see [Draft narratives with Claude](#draft-narratives-with-claude)) | `0` every control drafted. `1` the run's hashes don't verify, or a control could not be drafted (the rest are still printed). `2` the input couldn't be read. |
 | `coverage` | `--framework`, `--format text\|markdown`, `--check` validates the crosswalk only | `0`, or `1` when `--check` finds a mapping problem. |
 | `collectors`, `permissions` | `collectors --format text\|markdown` | `0` |
+
+### Draft narratives with Claude
+
+`grc-evidence narrate ./evidence --framework nist_800_53` drafts an implementation statement for each control that has automated evidence in the latest verified run: a status (implemented, partially implemented, not implemented, insufficient evidence), a narrative that cites its evidence, and the gaps, including the policy and manual evidence an assessor would still ask for. It prints Markdown, and the token count and estimated cost on stderr.
+
+```bash
+pip install --require-hashes -r requirements/requirements-ai.txt
+```
+
+- One Claude Sonnet 5.5 request per control, about $0.01 each. `--control SC-7 --control AC-2` limits it.
+- Claude gets each record's collector, title, status, summary, collection time, region and finding messages, under aliases (E1, E2, ...). Account IDs, evidence IDs, finding resources and the raw `data` block stay local. Finding messages are sent and can name resources.
+- A draft keeps only citations of records that were sent for that control, and the Markdown lists the real evidence IDs behind them. A reply with an unknown status or no valid citation is reported as not drafted rather than printed.
+- The Anthropic API is a commercial service. Don't run this on evidence from a GovCloud, CUI or FedRAMP-authorized environment unless your authorization covers that data flow.
+- The output is a draft for a person to check against the cited evidence, never evidence itself.
 
 `report` checks the run's record and manifest hashes before it renders, and refuses a run that fails. `--no-verify` renders it anyway with a warning on stderr. It doesn't check signatures or the chain; that's `verify`. A `--dry-run` with `signing` configured still calls `kms:Sign`, because the manifest is signed before delivery. A bad command line exits 2 (argparse).
 
