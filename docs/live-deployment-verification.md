@@ -1,7 +1,35 @@
 # Live deployment verification
 
-Two live runs: run 2 covers KMS manifest signing and the hash chain at a later
-build, and run 1 is the first deployment of an earlier build.
+Three live runs: run 3 repeats run 2 after the two bugs it found were fixed, run
+2 covers KMS manifest signing and the hash chain, and run 1 is the first
+deployment of an earlier build.
+
+## Run 3 (2026-11-29): the fixes to run 2's findings
+
+The same account, module, settings and test steps as run 2, in a new stack of 31
+resources. Dates are UTC. The masked step results are in
+[`proof/signing-chain-rerun.json`](proof/signing-chain-rerun.json).
+
+- **Revision:** `df02dc4d17a53a19993b2c1d6e948823f8c61826`. The Terraform
+  module is unchanged since run 2. The zip bundles boto3 (17.2 MB).
+- **Result:** 61 steps, 0 failed: 55 passed, 4 confirmed a documented limit
+  and 2 confirmed the known newest-run gap, as in run 2.
+
+| Run 2 finding | Run 3 |
+|---|---|
+| `aws.acm_certificates` errored and the function returned `FunctionError` | Three Lambda runs, no `FunctionError`, 22 records each with 0 errors (7 pass, 8 fail, 7 not applicable) |
+| `verify` failed with SSO credentials | Every `verify` step passed using an SSO profile, with no exported credentials |
+
+Lambda timings, 512 MB, three runs: 620 ms init on the first, 13.3 to 17.1 s
+billed, 213 MB maximum memory. There are no earlier timings to compare with.
+
+Not shown: an SSO token refresh, because the run did not check whether one
+happened. The `oidc-fips` host is covered by offline tests only. The limits
+under [what run 2 does not show](#what-run-2-does-not-show) still apply, and the
+collector role's denials are still simulated.
+
+Teardown was the same as run 2: the remaining 29 resources were destroyed and
+the three KMS keys are pending deletion.
 
 ## Run 2 (2026-11-29): signing and the hash chain
 
@@ -55,7 +83,7 @@ show the deletion.
   `CertificateKeyPairOrigins` to ACM, which the boto3 in the Lambda runtime
   rejected with `ParamValidationError` (the zip does not bundle boto3). Every
   run had that one `error` record, so the function returned `FunctionError`
-  after delivering its evidence. Not fixed at this revision.
+  after delivering its evidence. Not fixed at this revision; fixed by run 3.
 - `verify` fails with SSO credentials in the commercial partition. It always
   uses FIPS endpoints, and botocore then looks for `portal.sso-fips.<region>`,
   which does not exist. Exporting the session's credentials first works. The
