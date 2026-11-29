@@ -11,7 +11,7 @@ python -m pip install --require-hashes -r requirements/requirements-dev.txt
 python -m pip install --no-build-isolation --no-deps -e .
 ```
 
-The first command installs the hash-pinned development dependencies, including the build backend (`setuptools`, `wheel`); the second installs this package with that backend instead of downloading an unpinned one. The optional GCP collectors have their own lock: `python -m pip install --require-hashes -r requirements/requirements-gcp.txt`. The Lambda zip (`python scripts/build_lambda.py`) takes its one third-party dependency from `requirements/requirements-lambda.txt`.
+The first command installs the hash-pinned development dependencies, including the build backend (`setuptools`, `wheel`); the second installs this package with that backend instead of downloading an unpinned one. The optional GCP collectors have their own lock: `python -m pip install --require-hashes -r requirements/requirements-gcp.txt`. The Lambda zip (`python scripts/build_lambda.py`) takes its third-party dependencies (boto3 and PyYAML with theirs) from `requirements/requirements-lambda.txt`, which `scripts/lock.py` holds to the dev lock's versions.
 
 ## Commit hooks
 
