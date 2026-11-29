@@ -21,7 +21,14 @@ from grcevidence.catalog import (
 from grcevidence.collectors.base import load_all
 from grcevidence.models import Evidence, RunManifest
 from grcevidence.narrate import cost, drafts_markdown, narrate
-from grcevidence.report import latest_run_dir, load_run, report_markdown, rollup, verify_run
+from grcevidence.report import (
+    latest_run_dir,
+    load_run,
+    report_markdown,
+    rollup,
+    run_dirs,
+    verify_run,
+)
 from grcevidence.runner import Config, ConfigError, aws_session, build_sinks, deliver, run
 from grcevidence.sinks import SinkError
 
@@ -169,8 +176,12 @@ def cmd_narrate(args: argparse.Namespace) -> int:
     return 1 if failed or not drafts else 0
 
 
-def _download_s3(url: str, dest: Path) -> None:
-    """Copy every object under s3://bucket/prefix to the same relative path under ``dest``."""
+def _download_s3(url: str, dest: Path) -> list[str] | None:
+    """Copy every object under s3://bucket/prefix to the same relative path under ``dest``.
+
+    Returns the run ids whose manifest.json is hidden by a delete marker, or None when listing
+    object versions is denied.
+    """
     bucket, _, prefix = url.removeprefix("s3://").partition("/")
     if prefix and not prefix.endswith("/"):
         prefix += "/"
@@ -195,16 +206,78 @@ def _download_s3(url: str, dest: Path) -> None:
             seen.add(str(target).casefold())
             target.parent.mkdir(parents=True, exist_ok=True)
             s3.download_file(bucket, key, str(target))
+    # A plain DeleteObject in a versioned bucket leaves a delete marker, and the next run links
+    # to the older run, so the chain alone cannot show that the newest run was removed.
+    deleted: list[str] = []
+    try:
+        for page in s3.get_paginator("list_object_versions").paginate(Bucket=bucket, Prefix=prefix):
+            for marker in page.get("DeleteMarkers", []):
+                parts = marker["Key"].split("/")
+                if marker["IsLatest"] and parts[-1] == "manifest.json" and len(parts) > 1:
+                    deleted.append(parts[-2])
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] != "AccessDenied":
+            raise
+        return None
+    return deleted
+
+
+def _show(run_id: str) -> str:
+    """Run ids read from S3 keys are untrusted: print one as is only when it is plainly safe."""
+    return run_id if run_id.isascii() and run_id.replace("-", "").isalnum() else repr(run_id)
 
 
 def cmd_verify(args: argparse.Namespace) -> int:
     opts = {"key_id": args.key_id, "check_signature": not args.skip_signature}
+    deleted: list[str] | None = []
     try:
         if args.input.startswith("s3://"):
             with tempfile.TemporaryDirectory(prefix="grc-verify-") as tmp:
-                _download_s3(args.input, Path(tmp))
+                deleted = _download_s3(args.input, Path(tmp))
                 result = verify_run(tmp, **opts)
-            result.notes.append("S3: checked the current version of each object only")
+                # Run ids start with a UTC timestamp. For a single-run prefix the id is in the URL.
+                current = {
+                    args.input.rstrip("/").rsplit("/", 1)[-1] if d == Path(tmp) else d.name: d
+                    for d in run_dirs(Path(tmp))
+                }
+                oldest = min(current)
+                try:
+                    link = json.loads(
+                        (current[oldest] / "manifest.json").read_text(encoding="utf-8")
+                    )["previous"]["run_id"]
+                except (OSError, ValueError, KeyError, TypeError):
+                    link = None
+            if deleted is None:
+                result.notes.append("S3: checked the current version of each object only")
+                result.notes.append(
+                    "S3: deleted runs NOT checked: listing object versions was denied "
+                    "(needs s3:ListBucketVersions)"
+                )
+            else:
+                result.notes.append(
+                    "S3: checked the current version of each object only, plus delete markers "
+                    "on each manifest.json (a version purged with DeleteObjectVersion leaves none)"
+                )
+                result.problems.extend(
+                    f"{_show(r)}: deleted (manifest.json has a delete marker in S3)"
+                    for r in sorted(deleted)
+                    if r >= oldest
+                )
+                # The module's lifecycle rule expires the oldest runs, which also leaves markers.
+                # Expiry leaves the oldest run here linked to the newest hidden run before it;
+                # anything else (a wiped store restarted at genesis or at a planted run) is not.
+                expired = [r for r in deleted if r < oldest]
+                if expired and link != max(expired):
+                    result.problems.append(
+                        f"{_show(oldest)}: oldest run here does not link to "
+                        f"{_show(max(expired))}, the newest run hidden by a delete marker "
+                        "before it (runs deleted?)"
+                    )
+                elif expired:
+                    result.notes.append(
+                        f"S3: {len(expired)} run(s) older than every run here have a delete "
+                        "marker on manifest.json (expired by lifecycle, or deleted)"
+                    )
         else:
             result = verify_run(args.input, **opts)
     except (OSError, KeyError, ValueError, ClientError, BotoCoreError) as exc:
@@ -224,6 +297,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
         checked.append(f"{result.unsigned} unsigned")
     if result.chain_checked:
         checked.append("chain links")
+    if deleted is None:
+        checked.append("hidden runs NOT checked")
     print(f"OK: {result.runs} run(s) verified ({', '.join(checked)})")
     return 0
 
