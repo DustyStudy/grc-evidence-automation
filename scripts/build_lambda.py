@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Build the Lambda deployment package (dist/grc-evidence-lambda.zip).
 
-Installs this package and its non-runtime dependencies into a staging directory
-for the Lambda Linux runtime (manylinux wheels, so it works from Windows/macOS
-too), then zips it. ``boto3`` and ``botocore`` are already in the Lambda Python
-runtime, so they are left out to keep the package small.
+Installs this package and its dependencies into a staging directory for the Lambda
+Linux runtime (manylinux wheels, so it works from Windows/macOS too), then zips it.
+``boto3`` and ``botocore`` are bundled: the copy in the Lambda Python runtime is older
+than the floor in ``pyproject.toml`` and rejects newer API parameters.
 
 Third-party code comes only from the hash-pinned ``requirements/requirements-lambda.txt``.
 The package is built without build isolation, so install a lock that provides the build
@@ -33,7 +33,9 @@ def write_zip(stage: Path, out: Path) -> None:
         for path in sorted(stage.rglob("*"), key=lambda p: p.relative_to(stage).as_posix()):
             rel = path.relative_to(stage)
             skip = "__pycache__" in rel.parts or rel.parts[0] == "bin"
-            skip = skip or any(part.endswith(".dist-info") for part in rel.parts)
+            # Package metadata is not needed at run time; licence texts must ship with the code.
+            keep = path.name.upper().startswith(("LICENSE", "LICENCE", "COPYING", "NOTICE"))
+            skip = skip or (any(part.endswith(".dist-info") for part in rel.parts) and not keep)
             if path.is_file() and not skip:
                 info = zipfile.ZipInfo(rel.as_posix(), date_time=(1980, 1, 1, 0, 0, 0))
                 info.compress_type = zipfile.ZIP_DEFLATED
@@ -56,7 +58,7 @@ def main() -> int:
     stage.mkdir(parents=True)
 
     common = [sys.executable, "-m", "pip", "install", "--quiet", "--target", str(stage)]
-    # Third-party dependency the runtime lacks (PyYAML), as a Linux wheel from the lock.
+    # Third-party dependencies (boto3 and PyYAML with theirs), as Linux wheels from the lock.
     subprocess.run(  # noqa: S603
         [
             *common,

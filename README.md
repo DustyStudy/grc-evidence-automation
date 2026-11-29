@@ -185,7 +185,7 @@ python -m pip install --require-hashes -r requirements/requirements-dev.txt   # 
 python scripts/build_lambda.py                      # dist/grc-evidence-lambda.zip (Linux wheels for the Lambda runtime)
 ```
 
-The zip's one third-party dependency (PyYAML) is installed from `requirements/requirements-lambda.txt` with `--require-hashes`, and the zip is reproducible: the same sources give the same bytes.
+The zip bundles its third-party dependencies (boto3, botocore and PyYAML with theirs, about 17 MB) from `requirements/requirements-lambda.txt` with `--require-hashes`, at the versions the tests run against. It does not use the boto3 in the Lambda runtime, which is older and rejects newer API parameters. The zip is reproducible: the same sources give the same bytes.
 
 ```hcl
 module "grc_evidence" {

@@ -1,1 +1,4 @@
-PyYAML>=6.0
+# Everything third-party in the Lambda zip. boto3 is bundled because the runtime's own copy lags
+# behind the floor in pyproject.toml. scripts/lock.py constrains these to the dev lock's versions.
+boto3
+PyYAML

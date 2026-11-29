@@ -33,7 +33,8 @@ LOCKS: dict[str, list[str]] = {
     "fuzz": ["pyproject.toml", f"{REQ}fuzz.in", f"{REQ}build.in"],
     "gcp": ["pyproject.toml", "--extra", "gcp"],
     "ai": ["pyproject.toml", "--extra", "ai"],  # grc-evidence narrate
-    "lambda": [f"{REQ}lambda.in"],  # what the Lambda zip adds to the runtime's boto3
+    # Everything third-party in the Lambda zip, held to the versions the tests run against.
+    "lambda": [f"{REQ}lambda.in", "--constraint", f"{REQ}dev.txt"],
     "release-tools": [f"{REQ}release-tools.in", f"{REQ}build.in"],
     "lock-tools": [f"{REQ}lock-tools.in"],
 }
