@@ -271,7 +271,7 @@ data "aws_iam_policy_document" "bucket" {
 
     content {
       sid       = "AuditorListEvidence"
-      actions   = ["s3:ListBucket"]
+      actions   = ["s3:ListBucket", "s3:ListBucketVersions"]
       resources = [aws_s3_bucket.evidence.arn]
 
       principals {

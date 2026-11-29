@@ -455,6 +455,140 @@ def test_cli_verify_s3_prefix(capsys):
     assert cli.main(["verify", "s3://no-such-bucket/grc"]) == 2
 
 
+def _versioned_chain(n=3):
+    s3 = boto3.client("s3", region_name="us-east-1")
+    s3.create_bucket(Bucket=BUCKET)
+    s3.put_bucket_versioning(Bucket=BUCKET, VersioningConfiguration={"Status": "Enabled"})
+    sink = S3Sink(BUCKET, prefix="grc")
+    return s3, sink, [_collect([sink], minutes=i).manifest for i in range(n)]
+
+
+def _delete_run(s3, run_id: str) -> str:
+    """A plain DeleteObject on every object of the run; returns the manifest key."""
+    keys = [o["Key"] for o in s3.list_objects_v2(Bucket=BUCKET)["Contents"] if run_id in o["Key"]]
+    for key in keys:
+        s3.delete_object(Bucket=BUCKET, Key=key)
+    return next(k for k in keys if k.endswith("/manifest.json"))
+
+
+def test_cli_verify_s3_detects_a_delete_marked_newest_run(capsys):
+    s3, sink, (first, middle, last) = _versioned_chain()
+    assert cli.main(["verify", f"s3://{BUCKET}/grc"]) == 0
+    assert "delete markers on each manifest.json" in capsys.readouterr().out
+    _delete_run(s3, last.run_id)
+    assert cli.main(["verify", f"s3://{BUCKET}/grc"]) == 1
+    deleted = f"{last.run_id}: deleted (manifest.json has a delete marker in S3)"
+    assert f"TAMPERED/INCONSISTENT: {deleted}" in capsys.readouterr().err
+    # The next run links to the older run, so the chain alone looks intact again.
+    nxt = _collect([sink], minutes=5).manifest
+    assert nxt.previous == {"run_id": middle.run_id, "sha256": middle.sha256}
+    assert cli.main(["verify", f"s3://{BUCKET}/grc"]) == 1
+    captured = capsys.readouterr()
+    assert deleted in captured.err and "1 problem(s)" in captured.out
+
+
+def test_cli_verify_s3_expired_oldest_runs_are_a_note(capsys):
+    s3, _, (first, middle, _last) = _versioned_chain()
+    _delete_run(s3, first.run_id)
+    _delete_run(s3, middle.run_id)
+    assert cli.main(["verify", f"s3://{BUCKET}/grc"]) == 0
+    out = capsys.readouterr().out
+    assert "NOTE: S3: 2 run(s) older than every run here have a delete marker" in out
+    assert "OK: 1 run(s) verified" in out
+
+
+def test_cli_verify_s3_wiped_store_then_a_new_run_is_not_expiry(tmp_path, capsys):
+    # Lifecycle expiry leaves the oldest run here linked to the newest hidden run before it.
+    s3, sink, runs = _versioned_chain()
+    for m in runs:
+        _delete_run(s3, m.run_id)
+    nxt = _collect([sink], minutes=5).manifest
+    assert nxt.previous is None
+    assert cli.main(["verify", f"s3://{BUCKET}/grc"]) == 1
+    wiped = f"oldest run here does not link to {runs[-1].run_id}, the newest run hidden"
+    assert f"{nxt.run_id}: {wiped}" in capsys.readouterr().err
+
+    # A planted legacy run as the new chain start is no exemption, even with a pinned key.
+    _delete_run(s3, nxt.run_id)
+    legacy = "20260920T070000000000Z-legacy00"
+    _legacy_run(tmp_path, legacy)
+    for f in (tmp_path / legacy).iterdir():
+        s3.put_object(
+            Bucket=BUCKET, Key=f"grc/dt=2026-09-20/{legacy}/{f.name}", Body=f.read_bytes()
+        )
+    key = _signing_key()
+    signed = _collect([sink], minutes=120, signing={"kms_key_id": key}).manifest
+    assert signed.previous["run_id"] == legacy
+    assert cli.main(["verify", f"s3://{BUCKET}/grc", "--key-id", key]) == 1
+    captured = capsys.readouterr()
+    assert f"{legacy}: oldest run here does not link to {nxt.run_id}" in captured.err
+    assert "1 problem(s)" in captured.out
+
+
+def test_cli_verify_s3_oldest_run_links_past_a_hidden_run(capsys):
+    s3, sink, (first, second) = _versioned_chain(2)
+    _delete_run(s3, second.run_id)
+    third = _collect([sink], minutes=5).manifest
+    assert third.previous["run_id"] == first.run_id
+    _delete_run(s3, first.run_id)
+    assert cli.main(["verify", f"s3://{BUCKET}/grc"]) == 1
+    assert (
+        f"{third.run_id}: oldest run here does not link to {second.run_id}"
+        in capsys.readouterr().err
+    )
+
+
+def test_cli_verify_s3_delete_marker_edge_cases(capsys):
+    s3, _, (first, _middle, last) = _versioned_chain()
+    # A marker that is no longer the latest entry (the object was put again) hides nothing.
+    key = f"grc/dt={last.started_at[:10]}/{last.run_id}/manifest.json"
+    body = s3.get_object(Bucket=BUCKET, Key=key)["Body"].read()
+    s3.delete_object(Bucket=BUCKET, Key=key)
+    s3.put_object(Bucket=BUCKET, Key=key, Body=body)
+    # Odd keys: no run directory, and a run id that is not plainly printable.
+    for odd in ("manifest.json", "grc/zz run/manifest.json"):
+        s3.put_object(Bucket=BUCKET, Key=odd, Body=b"{}")
+        s3.delete_object(Bucket=BUCKET, Key=odd)
+    assert cli.main(["verify", f"s3://{BUCKET}/grc"]) == 1
+    assert "'zz run': deleted (manifest.json has" in capsys.readouterr().err
+    assert cli.main(["verify", f"s3://{BUCKET}"]) == 1  # the bare manifest.json key is ignored
+    assert capsys.readouterr().err.count(": deleted (") == 1
+    assert cli.main(["verify", f"s3://{BUCKET}/grc/dt={first.started_at[:10]}"]) == 0
+    # A single-run prefix still verifies; with every run hidden there is nothing to verify.
+    single = f"s3://{BUCKET}/grc/dt={first.started_at[:10]}/{first.run_id}"
+    assert cli.main(["verify", single]) == 0
+    assert "OK: 1 run(s) verified" in capsys.readouterr().out
+    _delete_run(s3, first.run_id)
+    assert cli.main(["verify", single]) == 2
+    assert "no completed run" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("code", "exit_code"), [("AccessDenied", 0), ("InternalError", 2)])
+def test_cli_verify_s3_when_versions_cannot_be_listed(monkeypatch, capsys, code, exit_code):
+    s3, _, runs = _versioned_chain()
+    _delete_run(s3, runs[-1].run_id)
+    moto_session = cli.aws_session
+
+    def raise_error(**_):
+        raise ClientError({"Error": {"Code": code, "Message": "x"}}, "ListObjectVersions")
+
+    def session():
+        sess = moto_session()
+        sess.events.register("before-call.s3.ListObjectVersions", raise_error)
+        return sess
+
+    monkeypatch.setattr(cli, "aws_session", session)
+    assert cli.main(["verify", f"s3://{BUCKET}/grc"]) == exit_code
+    captured = capsys.readouterr()
+    if exit_code:
+        assert "error: " in captured.err and "ListObjectVersions" in captured.err
+    else:
+        assert "NOTE: S3: deleted runs NOT checked" in captured.out
+        assert "s3:ListBucketVersions" in captured.out
+        assert "chain links, hidden runs NOT checked)" in captured.out
+        assert "delete markers on each manifest.json" not in captured.out
+
+
 @pytest.mark.parametrize(
     "keys", [["grc/dup/X.json", "grc/dup/x.json"], ["grc/a//b.json"], ["grc/a/./b.json"]]
 )

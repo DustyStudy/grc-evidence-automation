@@ -93,7 +93,7 @@ def test_auditor_access_is_opt_in_and_scoped():
     assert grants == {
         "AuditorDecryptEvidence": '"kms:Decrypt"',
         "AuditorReadEvidence": '"s3:GetObject"',
-        "AuditorListEvidence": '"s3:ListBucket"',
+        "AuditorListEvidence": '"s3:ListBucket", "s3:ListBucketVersions"',
         "AuditorVerifySignatures": '"kms:Verify", "kms:GetPublicKey"',
     }
     assert set(re.findall(gate + r'sid\s+= "(Auditor\w+)"', text)) == set(grants)

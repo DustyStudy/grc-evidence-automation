@@ -4,6 +4,16 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Upgrade notes
+- **Auditors need `s3:ListBucketVersions`.** Re-apply the collector module if you set `auditor_principal_arns`; otherwise add the action yourself. Without it `verify s3://...` still runs and can exit 0, and says hidden runs were not checked.
+
+### Added
+- **`verify s3://...` detects runs hidden by a delete marker.** Deleting the newest run went undetected, also under Object Lock, because a plain `DeleteObject` adds a delete marker and `verify` read only current objects; the next run then linked past the gap. A hidden run newer than the oldest one present now fails `verify`. Older ones are a note, because lifecycle expiry looks the same, if the oldest run present links to the newest of them; otherwise (for example every run hidden and a new chain started) `verify` fails. Purged versions are still invisible; Object Lock prevents purging.
+
+### Changed
+- The module's auditor grant adds `s3:ListBucketVersions`, limited to the `evidence/` prefix.
+- Documentation no longer says Object Lock prevents deleting the newest run: it keeps the locked version, but a delete marker can still hide it. `aws login` profiles are documented as unsupported with FIPS endpoints in the commercial partition.
+
 ## [0.2.0] - 2026-11-29
 
 ### Upgrade notes

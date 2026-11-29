@@ -66,11 +66,13 @@ The lookup only considers runs whose `run_id` sorts before the new run, and skip
 
 Run ids start with a UTC timestamp to the microsecond, so back-to-back runs sort in the order they started. Overlapping runs against the same store both link to the same predecessor and show as a fork; the Lambda's default reserved concurrency of 1 prevents that, so don't run `collect` in parallel against one store, and don't remove the reserved concurrency limit in Terraform.
 
-It does **not** detect truncation: deleting the newest run(s) leaves nothing pointing at them. Deleting the oldest runs looks the same as lifecycle expiry, so a missing predecessor of the first run in view is a note, not a failure. Without signatures, a writer can recompute the whole chain from the rewritten run forward. With signatures they would have to re-sign every later run, which needs `kms:Sign` and leaves one CloudTrail event per forged run.
+On its own it does **not** detect truncation: deleting the newest run(s) leaves nothing pointing at them, and the next run links to the newest run still there, which closes the gap for good. Deleting the oldest runs looks the same as lifecycle expiry, so a missing predecessor of the first run in view is a note, not a failure. Without signatures, a writer can recompute the whole chain from the rewritten run forward. With signatures they would have to re-sign every later run, which needs `kms:Sign` and leaves one CloudTrail event per forged run.
 
-**S3 Object Lock.** In `COMPLIANCE` mode no one, including the account root user, can overwrite or delete an object version until its retention ends. This is the layer that *prevents* deletion and truncation, which the other layers can at best detect. `GOVERNANCE` mode can be bypassed by anyone with `s3:BypassGovernanceRetention`, so use `COMPLIANCE` for audit evidence. Object Lock must be enabled when the bucket is created. The module requires `object_lock_days` to be set explicitly (no default; `0` turns Object Lock off), and `object_lock_mode` defaults to `COMPLIANCE`. Turning Object Lock on for an existing bucket makes Terraform replace the bucket, so decide before the bucket is created. Object Lock does not stop someone writing additional objects (for example a fabricated run under a new key); the chain and the signature catch those.
+**S3 Object Lock.** In `COMPLIANCE` mode no one, including the account root user, can overwrite or delete an object version until its retention ends. This is the layer that *prevents* a version from being destroyed, which the other layers can at best detect. It does not stop a plain `DeleteObject`, which adds a delete marker: the locked version stays, but the object no longer appears in a normal listing. The check below finds that. `GOVERNANCE` mode can be bypassed by anyone with `s3:BypassGovernanceRetention`, so use `COMPLIANCE` for audit evidence. Object Lock must be enabled when the bucket is created. The module requires `object_lock_days` to be set explicitly (no default; `0` turns Object Lock off), and `object_lock_mode` defaults to `COMPLIANCE`. Turning Object Lock on for an existing bucket makes Terraform replace the bucket, so decide before the bucket is created. Object Lock does not stop someone writing additional objects (for example a fabricated run under a new key); the chain and the signature catch those.
 
-**Versioning.** Keeps every overwritten or deleted version, so a change is recoverable and visible in the version history. Without Object Lock, anyone with `s3:DeleteObjectVersion` can purge old versions. `verify s3://...` checks current versions only.
+**Versioning.** Keeps every overwritten or deleted version, so a change is recoverable and visible in the version history. Without Object Lock, anyone with `s3:DeleteObjectVersion` can purge old versions. `verify s3://...` checks the content of current versions only.
+
+**Hidden runs (delete markers).** `verify s3://...` also lists object versions and looks for runs whose `manifest.json` is hidden behind a delete marker. One newer than the oldest run still there is a problem, so deleting the newest run fails `verify`, including after later runs have been added. Runs older than every remaining run are a note, because lifecycle expiry leaves the same marker, but only if the oldest remaining run links to the newest of them. Real expiry always leaves that link; hiding every run does not, because the next run starts a new chain. A store whose oldest remaining run is a schema 1.0 manifest (no link) fails that check once older runs have expired. If several runs share a day, S3 may expire them out of order, and `verify` can report one as deleted until the rest follow. It cannot see a run whose versions and markers were purged (`s3:DeleteObjectVersion`); Object Lock prevents purging the locked versions while retention lasts, but a delete marker is not locked. Removing the marker brings the run back. It needs `s3:ListBucketVersions`; if that is denied, `verify` prints a note that hidden runs were not checked. A local copy has no versions, so this check applies to `s3://` only.
 
 **Who did it.** CloudTrail (`kms:Sign` events, plus S3 data events if you enable them) and the S3 server access logs in the separate, versioned access-log bucket record which principal read or changed evidence objects.
 
@@ -78,8 +80,9 @@ It does **not** detect truncation: deleting the newest run(s) leaves nothing poi
 |---|---|---|---|---|
 | Edit a record without recomputing hashes | detects | detects | | prevents |
 | Edit a record and recompute every hash in that run | | detects | detects, once a later run exists | prevents |
-| Delete or reorder a past run | | | detects | prevents |
-| Delete the newest run | | | | prevents |
+| Delete or reorder a past run | | | detects | keeps the locked version; a delete marker can still hide it |
+| Delete the newest run (delete marker) | | | detected by the delete-marker check, not the chain | keeps the locked version; a delete marker can still hide it |
+| Purge the newest run's versions | | | | prevents |
 | Add a fabricated run | | detects, unless it can call `kms:Sign` | detects | |
 | Act as the collector role (`kms:Sign`) | | CloudTrail shows the extra `Sign` calls | detects edits to past runs | prevents changes to written objects |
 
@@ -91,17 +94,18 @@ It does **not** detect truncation: deleting the newest run(s) leaves nothing poi
 
 ### Auditor access for `verify`
 
-`grc-evidence verify s3://bucket/prefix --key-id <signing_key_arn>` makes three kinds of AWS call:
+`grc-evidence verify s3://bucket/prefix --key-id <signing_key_arn>` makes four kinds of AWS call:
 
 | Call | IAM action | On |
 |---|---|---|
 | List every object under the prefix | `s3:ListBucket` | the bucket (it can be limited with an `s3:prefix` condition) |
+| List versions under the prefix, to find runs hidden by a delete marker | `s3:ListBucketVersions` | the bucket (same condition). If denied, `verify` can still exit 0, and says hidden runs were not checked |
 | Download each object to a temporary directory | `s3:GetObject` | `arn:<partition>:s3:::<bucket>/<prefix>/*` |
 | Check each manifest signature | `kms:Verify` | the signing key |
 
-The tool calls nothing else. Two things follow from the store rather than the code. The module's bucket is SSE-KMS, so S3 won't return an object unless the caller also has `kms:Decrypt` on the evidence key. And the calls go to FIPS endpoints, as everywhere else. `--skip-signature` drops the `kms:Verify` requirement. Without `--key-id`, `kms:Verify` is called on whichever key each manifest names. The role needs no write, `kms:Sign` or `s3:GetObjectVersion` permission; only current object versions are read.
+The tool calls nothing else. Two things follow from the store rather than the code. The module's bucket is SSE-KMS, so S3 won't return an object unless the caller also has `kms:Decrypt` on the evidence key. And the calls go to FIPS endpoints, as everywhere else. `--skip-signature` drops the `kms:Verify` requirement. Without `--key-id`, `kms:Verify` is called on whichever key each manifest names. The role needs no write, `kms:Sign` or `s3:GetObjectVersion` permission; only current object versions are downloaded.
 
-The Terraform module grants this set when `auditor_principal_arns` is non-empty: `s3:GetObject` on `evidence/*`, `s3:ListBucket` with an `s3:prefix` condition for `evidence/`, `kms:Decrypt` on the evidence key with `kms:ViaService` set to S3 in the stack's region (the key also encrypts the function's logs and `GRC_CONFIG`, which auditors should not read), and `kms:Verify` plus `kms:GetPublicKey` on the signing key. `verify` itself doesn't call `kms:GetPublicKey`. With the default empty list no statement is added. The grants are untested against a live account.
+The Terraform module grants this set when `auditor_principal_arns` is non-empty: `s3:GetObject` on `evidence/*`, `s3:ListBucket` and `s3:ListBucketVersions` with an `s3:prefix` condition for `evidence/`, `kms:Decrypt` on the evidence key with `kms:ViaService` set to S3 in the stack's region (the key also encrypts the function's logs and `GRC_CONFIG`, which auditors should not read), and `kms:Verify` plus `kms:GetPublicKey` on the signing key. `verify` itself doesn't call `kms:GetPublicKey`. With the default empty list no statement is added. The grants are untested against a live account.
 
 Production settings: signing on (the module default), `object_lock_mode = "COMPLIANCE"`, `object_lock_days` at least your audit period, `evidence_expiration_days` not shorter than `object_lock_days` (the module rejects a shorter value), and `verify --key-id` pinned to the module's `signing_key_arn` output.
 
