@@ -11,8 +11,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import botocore.session
 import yaml
-from botocore.exceptions import BotoCoreError, ClientError
+from botocore.config import Config as ClientConfig
+from botocore.exceptions import BotoCoreError, ClientError, UnknownRegionError
 
 from grcevidence import __version__
 from grcevidence.collectors.base import Collector, Context, Parameters, select
@@ -185,16 +187,56 @@ def build_sinks(specs: list[dict[str, Any]], session: Any = None) -> list[Sink]:
 
 
 # ------------------------------------------------------------------------ execution
+class _FipsSession(botocore.session.Session):
+    """FIPS for every client except the IAM Identity Center portal in the commercial partition.
+
+    botocore's credential chain builds its own ``sso`` (portal) and ``sso-oidc`` (token refresh)
+    clients from this session, and in the ``aws`` partition neither default FIPS hostname
+    resolves, so an SSO profile could not get credentials at all. There:
+
+    * ``sso`` has no FIPS host on any domain, so the portal alone uses the standard endpoint.
+    * ``sso-oidc`` stays on FIPS through its dual-stack host (``oidc-fips.<region>.api.aws``,
+      US and Canada regions only; elsewhere token refresh fails rather than leave FIPS).
+
+    GovCloud is left alone: botocore's endpoint rules already send FIPS requests there to the
+    standard host. ``sso-admin`` is a different service and is not touched here.
+    """
+
+    def create_client(
+        self, service_name: str, region_name: str | None = None, *args: Any, **kwargs: Any
+    ) -> Any:
+        # botocore and boto3 pass everything after the service name by keyword.
+        if service_name in ("sso", "sso-oidc") and not args:
+            config = kwargs.get("config")
+            # Same order botocore resolves the region in.
+            region = (
+                region_name or (config and config.region_name) or self.get_config_variable("region")
+            )
+            try:
+                commercial = bool(region) and self.get_partition_for_region(region) == "aws"
+            except UnknownRegionError:
+                commercial = False  # unmapped region: change nothing, stay on FIPS
+            if commercial:
+                # A client Config takes precedence over the session's config variables.
+                change = (
+                    ClientConfig(use_fips_endpoint=False)
+                    if service_name == "sso"
+                    else ClientConfig(use_dualstack_endpoint=True)
+                )
+                kwargs["config"] = config.merge(change) if config else change
+        return super().create_client(service_name, region_name, *args, **kwargs)
+
+
 def aws_session(use_fips_endpoint: bool = True, **kwargs: Any) -> Any:
     """A boto3 Session whose clients call FIPS 140 validated endpoints when requested.
 
     Setting it on the session covers every client made from it: collectors, STS, the S3
-    sink and secret lookups.
+    sink and secret lookups. The one exception is the IAM Identity Center portal call in
+    the commercial partition (see ``_FipsSession``).
     """
     import boto3
-    import botocore.session
 
-    core = botocore.session.get_session()
+    core = _FipsSession() if use_fips_endpoint else botocore.session.get_session()
     if use_fips_endpoint:
         core.set_config_variable("use_fips_endpoint", True)
     return boto3.Session(botocore_session=core, **kwargs)
