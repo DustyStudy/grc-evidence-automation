@@ -12,7 +12,7 @@ Read-only Python collectors gather configuration evidence from AWS (and optional
 
 [Collect evidence](#quick-start) · [Verify an evidence set](#integrity-signing-chain-and-verify) · [Auditor permissions](#auditor-access)
 
-**Verified live:** at revision `20131a7`, three Lambda runs in a real AWS account were signed with KMS and hash-chained. `grc-evidence verify` with a pinned key passed on them and caught edited, re-signed, deleted and inserted runs on copies. Deleting the newest run is not detected. The run also found that the ACM collector errors in the Lambda runtime and that `verify` fails with SSO credentials in the commercial partition. An earlier build was deployed separately and exposed a reserved-concurrency bug, now configurable. [Evidence](docs/live-deployment-verification.md).
+**Verified live:** at revision `df02dc4`, three Lambda runs in a real AWS account ran with no errors and were signed with KMS and hash-chained. `grc-evidence verify` with a pinned key passed on them, using an SSO profile, and caught edited, re-signed, deleted and inserted runs on copies. Deleting the newest run is not detected. A first run at `20131a7` found two bugs that are now fixed. An earlier build was deployed separately and exposed a reserved-concurrency bug, now configurable. [Evidence](docs/live-deployment-verification.md).
 
 ```mermaid
 flowchart LR
