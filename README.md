@@ -12,7 +12,7 @@ Read-only Python collectors gather configuration evidence from AWS (and optional
 
 [Collect evidence](#quick-start) · [Verify an evidence set](#integrity-signing-chain-and-verify) · [Auditor permissions](#auditor-access)
 
-**Verified live (an earlier build):** deployed into a member account of a real AWS Organization. A dry run returned 13 control results (5 pass, 7 fail, 1 not applicable), the real run delivered sealed evidence to S3, and `grc-evidence verify` confirmed every hash. That run predates the signing, hash-chain, FIPS and newer collector work, which are covered by unit tests only. The first `terraform apply` exposed a reserved-concurrency bug, now configurable. [Evidence](docs/live-deployment-verification.md).
+**Verified live:** at revision `20131a7`, three Lambda runs in a real AWS account were signed with KMS and hash-chained. `grc-evidence verify` with a pinned key passed on them and caught edited, re-signed, deleted and inserted runs on copies. Deleting the newest run is not detected. The run also found that the ACM collector errors in the Lambda runtime and that `verify` fails with SSO credentials in the commercial partition. An earlier build was deployed separately and exposed a reserved-concurrency bug, now configurable. [Evidence](docs/live-deployment-verification.md).
 
 ```mermaid
 flowchart LR

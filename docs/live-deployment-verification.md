@@ -1,5 +1,83 @@
 # Live deployment verification
 
+Two live runs: run 2 covers KMS manifest signing and the hash chain at a later
+build, and run 1 is the first deployment of an earlier build.
+
+## Run 2 (2026-11-29): signing and the hash chain
+
+Dates are UTC. Account and key IDs are masked. Every step, with its expected
+and actual result, is in
+[`proof/signing-chain-run.json`](proof/signing-chain-run.json).
+
+- **Revision:** `20131a7a5583d112742f17af69441f4162b4000c`, with
+  `deploy/terraform` unmodified.
+- **Environment:** one sandbox member account, commercial partition,
+  `us-east-1`, AWS provider 6.74.0, Lambda `python3.12`, same-account
+  self-scan. `enable_signing = true`, `use_fips_endpoint` at its default,
+  Object Lock off, `reserved_concurrent_executions = -1` (the account's Lambda
+  concurrency quota is 10).
+- **Deployment:** 31 resources: 30 from the module and one decoy signing key.
+
+### What ran and what it showed
+
+Three Lambda runs were invoked by hand. All three manifests are schema 2.0 with
+22 records, and each was signed by the stack's KMS key. The first is the
+genesis; the second and third name the run before them by `run_id` and
+SHA-256. CloudTrail shows three `kms:Sign` events on the key, all by the
+function role.
+
+| Check | Result | Where |
+|---|---|---|
+| `kms:Verify` accepts each signature and rejects one over an altered digest | pass | Real KMS |
+| `verify s3://... --key-id <signing key>` | `OK: 3 run(s) verified`, with 3 signatures and chain links | Real S3 and KMS |
+| Pinned to another signing key | `signature INVALID` on every run | Real S3 and KMS |
+| Record edited, hashes not recomputed | detected | Local copy and real S3 copy |
+| Newest run edited, all hashes recomputed | only the signature catches it | Local copy and real S3 copy |
+| Middle run edited, all hashes recomputed | signature and chain both catch it | Local copy and real S3 copy |
+| Run rewritten and re-signed with another key, verify pinned | detected | Local copy and real S3 copy, real `kms:Sign` |
+| Middle run deleted with `DeleteObject` | `is missing (deleted?)` | Local copy and real S3 copy |
+| Unsigned, correctly chained run inserted | detected, pinned or not | Local copy and real S3 copy |
+| Bucket refuses uploads with no encryption header, SSE-S3, no key ID, or the `aws/s3` key by alias | `AccessDenied` | Real S3 |
+| Collector role can `kms:Sign` only as ECDSA/DIGEST on its key, and cannot delete evidence, change the bucket policy or schedule key deletion | as expected | Simulated (`iam:SimulatePrincipalPolicy`) |
+
+Tampering ran on copies under other prefixes. The 69 primary evidence objects
+kept their ETags, and a final pinned `verify` of them passed.
+
+Documented limits, confirmed: `--skip-signature` accepts a newest run whose
+hashes were all recomputed, and an unpinned `verify` accepts a run re-signed
+with the forger's own key. Known gap, confirmed: deleting the newest run goes
+undetected (`OK: 2 run(s) verified`). Delete markers from S3 versioning did
+show the deletion.
+
+### What running it for real found
+
+- `aws.acm_certificates` errors in the Lambda. It sends
+  `CertificateKeyPairOrigins` to ACM, which the boto3 in the Lambda runtime
+  rejected with `ParamValidationError` (the zip does not bundle boto3). Every
+  run had that one `error` record, so the function returned `FunctionError`
+  after delivering its evidence. Not fixed at this revision.
+- `verify` fails with SSO credentials in the commercial partition. It always
+  uses FIPS endpoints, and botocore then looks for `portal.sso-fips.<region>`,
+  which does not exist. Exporting the session's credentials first works. The
+  first attempt at this run failed 23 checks for that reason, and one because
+  the test used an asymmetric key for an S3 upload. The second attempt had no
+  failures. The JSON lists the first attempt's failed steps.
+
+### Run 2 teardown
+
+`prevent_destroy` on both module keys blocks a plain `terraform destroy`. The
+keys were removed from state with `terraform state rm`, both buckets were
+emptied, the remaining 29 resources were destroyed, and deletion of the two
+keys was scheduled with a 7-day window. Those two keys and the decoy are
+pending deletion; no other stack resources were found afterwards.
+
+### What run 2 does not show
+
+Multi-account collection, the HTTP sink, GCP, the schedule firing, Object Lock,
+GovCloud, or a real call as the collector role being denied.
+
+## Run 1 (September 2026): the first deployment
+
 This records a real, one-off deployment of `deploy/terraform` into a live AWS
 account (a member account of a real AWS Organization), done to verify the
 Terraform module and the Lambda it deploys actually work end to end, not just
@@ -14,14 +92,13 @@ text (generic AWS messages, not account-specific), and pass/fail.
 
 **Scope note:** this run predates manifest signing and the run hash chain
 (evidence schema 2.0). It exercised unsigned schema 1.0 manifests, which the
-current `verify` still accepts and reports as legacy. KMS signing
-(`kms:Sign`/`kms:Verify`) and the chain lookup against a real bucket have not
-been run live yet; they are covered by `moto`-based tests only.
+current `verify` still accepts and reports as legacy. Run 2 covers signing and
+the chain.
 
 It also predates the nine collectors added after it (their counts in this
 document refer to the 13 collectors of that build), the Lambda error and
 missed-run alarms, the disabled async retries, the `ssm_parameter_arns`
-variables, and the GCP refusal in the Lambda. None of those were exercised live.
+variables, and the GCP refusal in the Lambda. Run 1 exercised none of those.
 
 - **Environment:** Windows 11, Python 3.14.7, Terraform 1.15.8, AWS provider
   ~> 6.0 (resolved 6.66.0), against a near-empty sandbox member account
@@ -31,7 +108,7 @@ variables, and the GCP refusal in the Lambda. None of those were exercised live.
   per the root README's example), same-account self-scan (no cross-account
   role assumption exercised in this pass).
 
-## What was deployed and proven
+### What was deployed and proven
 
 1. `python scripts/build_lambda.py` → a real 833 KiB Lambda zip.
 2. `terraform init` / `plan` / `apply` against the live account.
@@ -45,7 +122,7 @@ variables, and the GCP refusal in the Lambda. None of those were exercised live.
 7. Read the function's CloudWatch Logs and the error alarm's state.
 8. Tore the whole deployment down and confirmed the account is clean again.
 
-## The bug this found
+### The bug this found
 
 The first `terraform apply` failed partway through:
 
@@ -95,7 +172,7 @@ function_role_arn = "arn:aws:iam::<account>:role/grc-evidence-livetest-function"
 via `aws service-quotas request-service-quota-increase`, independent of the
 code fix, so the account itself is in better shape going forward too.)
 
-## Proof it actually collects and delivers
+### Proof it actually collects and delivers
 
 Dry run (permissions check only, nothing written):
 
@@ -153,7 +230,7 @@ $ aws cloudwatch describe-alarms --alarm-names grc-evidence-livetest-errors ...
 {"State": "OK", "Reason": "Threshold Crossed: 1 datapoint [0.0 ...] was not greater than or equal to the threshold (1.0)."}
 ```
 
-## Teardown
+### Teardown
 
 `terraform destroy` removed 23 of 25 resources immediately; the two versioned
 S3 buckets (the evidence bucket and its access-log bucket) failed with the
@@ -173,7 +250,7 @@ IAM roles, KMS aliases, or CloudWatch alarms. The KMS key is in AWS's
 key, not something left running, with a trivial (~$1, one month, one key)
 residual cost until it auto-deletes.
 
-## What this does and doesn't prove
+### What this does and doesn't prove
 
 It proves the Terraform module deploys, the Lambda runs with real IAM
 permissions (not moto's simulated ones), writes real KMS-encrypted evidence
