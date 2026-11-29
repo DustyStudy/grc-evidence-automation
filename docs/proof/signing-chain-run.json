@@ -1,0 +1,533 @@
+{
+ "note": "Steps 1.1 to 1.3 are from the first attempt, which made the three Lambda runs. The other steps are from the second attempt, after its 24 failures were diagnosed (see docs/live-deployment-verification.md).",
+ "revision": "20131a7a5583d112742f17af69441f4162b4000c",
+ "lambda_runs": [
+  {
+   "step": "1.1",
+   "title": "Lambda run 1 delivers one new run",
+   "where": "REAL Lambda + S3",
+   "expected": "1 manifests under evidence/",
+   "actual": "1 manifests; StatusCode 200; FunctionError Unhandled; payload {\"errorMessage\": \"1 evidence record(s) have status error in run 20261129T020231243069Z-384b31d4\", \"errorType\": \"RuntimeError\", \"requestId\": \"<uuid>\", \"stackTrace\": [\"  File \\\"/var/task/grcevidence/lambda_handler.py\\\", line 75, in handler\\n    raise RuntimeError(\\n\"]}",
+   "result": "PASS"
+  },
+  {
+   "step": "1.2",
+   "title": "Lambda run 2 delivers one new run",
+   "where": "REAL Lambda + S3",
+   "expected": "2 manifests under evidence/",
+   "actual": "2 manifests; StatusCode 200; FunctionError Unhandled; payload {\"errorMessage\": \"1 evidence record(s) have status error in run 20261129T020250065173Z-19fbec66\", \"errorType\": \"RuntimeError\", \"requestId\": \"<uuid>\", \"stackTrace\": [\"  File \\\"/var/task/grcevidence/lambda_handler.py\\\", line 75, in handler\\n    raise RuntimeError(\\n\"]}",
+   "result": "PASS"
+  },
+  {
+   "step": "1.3",
+   "title": "Lambda run 3 delivers one new run",
+   "where": "REAL Lambda + S3",
+   "expected": "3 manifests under evidence/",
+   "actual": "3 manifests; StatusCode 200; FunctionError Unhandled; payload {\"errorMessage\": \"1 evidence record(s) have status error in run 20261129T020303943556Z-8fe82481\", \"errorType\": \"RuntimeError\", \"requestId\": \"<uuid>\", \"stackTrace\": [\"  File \\\"/var/task/grcevidence/lambda_handler.py\\\", line 75, in handler\\n    raise RuntimeError(\\n\"]}",
+   "result": "PASS"
+  }
+ ],
+ "first_attempt_failed_steps": [
+  "5.1",
+  "5.2",
+  "5.3",
+  "5.4",
+  "6.1L",
+  "6.1S",
+  "6.2S",
+  "6.3L",
+  "6.3S",
+  "6.4S",
+  "6.5L",
+  "6.5S",
+  "6.6S",
+  "6.7L",
+  "6.7S",
+  "6.8L",
+  "6.8S",
+  "6.9S",
+  "6.10S",
+  "6.11S",
+  "6.12L",
+  "6.12S",
+  "7.4",
+  "9.2"
+ ],
+ "second_attempt": {
+  "started_at": "2026-11-29T02:14:59+00:00",
+  "finished_at": "2026-11-29T02:24:35+00:00",
+  "tool_version": "0.1.1",
+  "region": "us-east-1",
+  "lambda_runs_made": 0,
+  "summary": {
+   "steps": 58,
+   "failed": []
+  },
+  "results": [
+   {
+    "step": "0.1",
+    "title": "signing key is an asymmetric sign/verify key",
+    "where": "REAL KMS",
+    "expected": "SIGN_VERIFY ECC_NIST_P256 Enabled",
+    "actual": "SIGN_VERIFY ECC_NIST_P256 Enabled",
+    "result": "PASS"
+   },
+   {
+    "step": "0.2",
+    "title": "bucket is versioned and has no Object Lock",
+    "where": "REAL S3",
+    "expected": "Enabled; ObjectLockConfigurationNotFoundError",
+    "actual": "Enabled; ObjectLockConfigurationNotFoundError",
+    "result": "PASS"
+   },
+   {
+    "step": "3.1",
+    "title": "every manifest is schema 2.0 and signed by the signing key",
+    "where": "REAL S3 objects, compared locally",
+    "expected": "3 x (2.0, <signing key ARN>, ECDSA_SHA_256)",
+    "actual": "[('2.0', 'arn:aws:kms:us-east-1:<account-id>:key/<signing-key-id>', 'ECDSA_SHA_256'), ('2.0', 'arn:aws:kms:us-east-1:<account-id>:key/<signing-key-id>', 'ECDSA_SHA_256'), ('2.0', 'arn:aws:kms:us-east-1:<account-id>:key/<signing-key-id>', 'ECDSA_SHA_256')]",
+    "result": "PASS"
+   },
+   {
+    "step": "3.2",
+    "title": "chain: first run is genesis, each later run links to the run before it (run_id and sha256)",
+    "where": "REAL S3 objects, compared locally",
+    "expected": "[null, {\"run_id\": \"20261129T020231243069Z-384b31d4\", \"sha256\": \"3271d0a48e62fdd2cf9427731f5db727e2ad3f8e42ba791535626e19522dc2ca\"}, {\"run_id\": \"20261129T020250065173Z-19fbec66\", \"sha256\": \"83735886533030d604ee900c59504ecde9a960f3490f60060c73a747090afb4f\"}]",
+    "actual": "[null, {\"run_id\": \"20261129T020231243069Z-384b31d4\", \"sha256\": \"3271d0a48e62fdd2cf9427731f5db727e2ad3f8e42ba791535626e19522dc2ca\"}, {\"run_id\": \"20261129T020250065173Z-19fbec66\", \"sha256\": \"83735886533030d604ee900c59504ecde9a960f3490f60060c73a747090afb4f\"}]",
+    "result": "PASS"
+   },
+   {
+    "step": "3.3",
+    "title": "manifests are SSE-KMS under the evidence key",
+    "where": "REAL S3",
+    "expected": "3 x aws:kms <evidence key ARN>",
+    "actual": "[('aws:kms', 'arn:aws:kms:us-east-1:<account-id>:key/<evidence-key-id>'), ('aws:kms', 'arn:aws:kms:us-east-1:<account-id>:key/<evidence-key-id>'), ('aws:kms', 'arn:aws:kms:us-east-1:<account-id>:key/<evidence-key-id>')]",
+    "result": "PASS"
+   },
+   {
+    "step": "4.1",
+    "title": "kms:Verify accepts each manifest signature over its sha256",
+    "where": "REAL KMS (direct API call, not the CLI)",
+    "expected": "3 x SignatureValid=True",
+    "actual": "['SignatureValid=True', 'SignatureValid=True', 'SignatureValid=True']",
+    "result": "PASS"
+   },
+   {
+    "step": "4.2",
+    "title": "kms:Verify rejects the same signature over a digest with one bit flipped",
+    "where": "REAL KMS (direct API call)",
+    "expected": "KMSInvalidSignatureException",
+    "actual": "KMSInvalidSignatureException",
+    "result": "PASS"
+   },
+   {
+    "step": "5.1",
+    "title": "verify s3://.../evidence --key-id <signing key>",
+    "where": "REAL S3 + REAL KMS",
+    "expected": "exit 0; contains 'OK: 3 run(s) verified (manifest and evidence hashes, 3 signature(s), chain links)'",
+    "actual": "exit 0: NOTE: S3: checked the current version of each object only\nOK: 3 run(s) verified (manifest and evidence hashes, 3 signature(s), chain links)",
+    "result": "PASS"
+   },
+   {
+    "step": "5.2",
+    "title": "verify without a pin passes and says the key was not pinned",
+    "where": "REAL S3 + REAL KMS",
+    "expected": "exit 0; contains 'OK: 3 run(s) verified (manifest and evidence hashes, 3 signature(s), chain links)'; contains 'pass --key-id to pin'",
+    "actual": "exit 0: NOTE: signature checked against the key named in the manifest; pass --key-id to pin the expected key\nNOTE: S3: checked the current version of each object only\nOK: 3 run(s) verified (manifest and evidence hashes, 3 signature(s), chain links)",
+    "result": "PASS"
+   },
+   {
+    "step": "5.3",
+    "title": "pinned to another ECC signing key (decoy)",
+    "where": "REAL S3 + REAL KMS",
+    "expected": "exit 1; contains 'signature INVALID'",
+    "actual": "exit 1: NOTE: S3: checked the current version of each object only\n3 problem(s)\nTAMPERED/INCONSISTENT: 20261129T020231243069Z-384b31d4: signature INVALID\nTAMPERED/INCONSISTENT: 20261129T020250065173Z-19fbec66: signature INVALID\nTAMPERED/INCONSISTENT: 20261129T020303943556Z-8fe82481: signature INVALID",
+    "result": "PASS"
+   },
+   {
+    "step": "5.4",
+    "title": "pinned to a key that cannot verify (the symmetric evidence key)",
+    "where": "REAL S3 + REAL KMS",
+    "expected": "exit 1; contains 'signature could not be checked'",
+    "actual": "exit 1: NOTE: S3: checked the current version of each object only\n3 problem(s)\nTAMPERED/INCONSISTENT: 20261129T020231243069Z-384b31d4: signature could not be checked: An error occurred (InvalidKeyUsageException) when calling the Verify operation: arn:aws:kms:us-east-1:<account-id>:key/<evidence-key-id> key usage is ENCRYPT_DECRYPT which is not valid for Verify.\nTAMPERED/INCONSISTENT: 20261129T020250065173Z-19fbec66: signature could not be checked: An error occurred (InvalidKeyUsageException) when calling the Verify operation: arn:aws:kms:us-east-1:<account-id>:key/<evidence-key-id> key usage is ENCRYPT_DECRYPT which is not valid for Verify.\nTAMPERED/INCONSISTENT: 20261129T020303943556Z-8fe82481: signature could not be checked: An error occurred (InvalidKeyUsageException) when calling the Verify operation: arn:aws:kms:us-east-1:<account-id>:key/<evidence-key-id> key usage is ENCRYPT_DECRYPT which is not valid for Verify.",
+    "result": "PASS"
+   },
+   {
+    "step": "6.1L",
+    "title": "control: an unmodified copy under another prefix verifies",
+    "where": "LOCAL copy + REAL KMS",
+    "expected": "exit 0; contains 'OK: 3 run(s) verified (manifest and evidence hashes, 3 signature(s), chain links)'",
+    "actual": "exit 0: OK: 3 run(s) verified (manifest and evidence hashes, 3 signature(s), chain links)",
+    "result": "PASS"
+   },
+   {
+    "step": "6.1S",
+    "title": "control: an unmodified copy under another prefix verifies",
+    "where": "REAL S3 + REAL KMS",
+    "expected": "exit 0; contains 'OK: 3 run(s) verified (manifest and evidence hashes, 3 signature(s), chain links)'",
+    "actual": "exit 0: NOTE: S3: checked the current version of each object only\nOK: 3 run(s) verified (manifest and evidence hashes, 3 signature(s), chain links)",
+    "result": "PASS"
+   },
+   {
+    "step": "6.2L",
+    "title": "record edited, hashes not recomputed",
+    "where": "LOCAL copy + REAL KMS",
+    "expected": "exit 1; contains 'content does not match its sha256'",
+    "actual": "exit 1: 1 problem(s)\nTAMPERED/INCONSISTENT: 20261129T020250065173Z-19fbec66: aws.acm_certificates__<account-id>__us-east-1.json: content does not match its sha256",
+    "result": "PASS"
+   },
+   {
+    "step": "6.2S",
+    "title": "record edited, hashes not recomputed",
+    "where": "REAL S3 + REAL KMS",
+    "expected": "exit 1; contains 'content does not match its sha256'",
+    "actual": "exit 1: NOTE: S3: checked the current version of each object only\n1 problem(s)\nTAMPERED/INCONSISTENT: 20261129T020250065173Z-19fbec66: aws.acm_certificates__<account-id>__us-east-1.json: content does not match its sha256",
+    "result": "PASS"
+   },
+   {
+    "step": "6.3L",
+    "title": "newest run: record edited, record and manifest hashes recomputed -> only the signature catches it",
+    "where": "LOCAL copy + REAL KMS",
+    "expected": "exit 1; contains 'signature INVALID'; lacks 'does not match'; lacks 'differs from the manifest'; lacks 'was rewritten'",
+    "actual": "exit 1: 1 problem(s)\nTAMPERED/INCONSISTENT: 20261129T020303943556Z-8fe82481: signature INVALID",
+    "result": "PASS"
+   },
+   {
+    "step": "6.3S",
+    "title": "newest run: record edited, record and manifest hashes recomputed -> only the signature catches it",
+    "where": "REAL S3 + REAL KMS",
+    "expected": "exit 1; contains 'signature INVALID'; lacks 'does not match'; lacks 'differs from the manifest'; lacks 'was rewritten'",
+    "actual": "exit 1: NOTE: S3: checked the current version of each object only\n1 problem(s)\nTAMPERED/INCONSISTENT: 20261129T020303943556Z-8fe82481: signature INVALID",
+    "result": "PASS"
+   },
+   {
+    "step": "6.4L",
+    "title": "same store with --skip-signature: hashes and chain alone do not catch it (documented limit)",
+    "where": "LOCAL copy, no KMS",
+    "expected": "exit 0",
+    "actual": "exit 0: NOTE: 20261129T020231243069Z-384b31d4: signature not checked (--skip-signature)\nNOTE: 20261129T020250065173Z-19fbec66: signature not checked (--skip-signature)\nNOTE: 20261129T020303943556Z-8fe82481: signature not checked (--skip-signature)\nOK: 3 run(s) verified (manifest and evidence hashes, chain links)",
+    "result": "PASS (documented limit)"
+   },
+   {
+    "step": "6.4S",
+    "title": "same store with --skip-signature: hashes and chain alone do not catch it (documented limit)",
+    "where": "REAL S3, no KMS",
+    "expected": "exit 0",
+    "actual": "exit 0: NOTE: 20261129T020231243069Z-384b31d4: signature not checked (--skip-signature)\nNOTE: 20261129T020250065173Z-19fbec66: signature not checked (--skip-signature)\nNOTE: 20261129T020303943556Z-8fe82481: signature not checked (--skip-signature)\nNOTE: S3: checked the current version of each object only\nOK: 3 run(s) verified (manifest and evidence hashes, chain links)",
+    "result": "PASS (documented limit)"
+   },
+   {
+    "step": "6.5L",
+    "title": "middle run: record edited, hashes recomputed -> signature and chain both catch it",
+    "where": "LOCAL copy + REAL KMS",
+    "expected": "exit 1; contains 'signature INVALID'; contains 'previous run 20261129T020250065173Z-19fbec66 was rewritten'; lacks 'does not match'; lacks 'differs from the manifest'",
+    "actual": "exit 1: 2 problem(s)\nTAMPERED/INCONSISTENT: 20261129T020250065173Z-19fbec66: signature INVALID\nTAMPERED/INCONSISTENT: 20261129T020303943556Z-8fe82481: previous run 20261129T020250065173Z-19fbec66 was rewritten (its sha256 differs from the link)",
+    "result": "PASS"
+   },
+   {
+    "step": "6.5S",
+    "title": "middle run: record edited, hashes recomputed -> signature and chain both catch it",
+    "where": "REAL S3 + REAL KMS",
+    "expected": "exit 1; contains 'signature INVALID'; contains 'previous run 20261129T020250065173Z-19fbec66 was rewritten'; lacks 'does not match'; lacks 'differs from the manifest'",
+    "actual": "exit 1: NOTE: S3: checked the current version of each object only\n2 problem(s)\nTAMPERED/INCONSISTENT: 20261129T020250065173Z-19fbec66: signature INVALID\nTAMPERED/INCONSISTENT: 20261129T020303943556Z-8fe82481: previous run 20261129T020250065173Z-19fbec66 was rewritten (its sha256 differs from the link)",
+    "result": "PASS"
+   },
+   {
+    "step": "6.6L",
+    "title": "same store with --skip-signature: the chain alone catches a rewritten past run",
+    "where": "LOCAL copy, no KMS",
+    "expected": "exit 1; contains 'previous run 20261129T020250065173Z-19fbec66 was rewritten'; lacks 'does not match'; lacks 'differs from the manifest'",
+    "actual": "exit 1: NOTE: 20261129T020231243069Z-384b31d4: signature not checked (--skip-signature)\nNOTE: 20261129T020250065173Z-19fbec66: signature not checked (--skip-signature)\nNOTE: 20261129T020303943556Z-8fe82481: signature not checked (--skip-signature)\n1 problem(s)\nTAMPERED/INCONSISTENT: 20261129T020303943556Z-8fe82481: previous run 20261129T020250065173Z-19fbec66 was rewritten (its sha256 differs from the link)",
+    "result": "PASS"
+   },
+   {
+    "step": "6.6S",
+    "title": "same store with --skip-signature: the chain alone catches a rewritten past run",
+    "where": "REAL S3, no KMS",
+    "expected": "exit 1; contains 'previous run 20261129T020250065173Z-19fbec66 was rewritten'; lacks 'does not match'; lacks 'differs from the manifest'",
+    "actual": "exit 1: NOTE: 20261129T020231243069Z-384b31d4: signature not checked (--skip-signature)\nNOTE: 20261129T020250065173Z-19fbec66: signature not checked (--skip-signature)\nNOTE: 20261129T020303943556Z-8fe82481: signature not checked (--skip-signature)\nNOTE: S3: checked the current version of each object only\n1 problem(s)\nTAMPERED/INCONSISTENT: 20261129T020303943556Z-8fe82481: previous run 20261129T020250065173Z-19fbec66 was rewritten (its sha256 differs from the link)",
+    "result": "PASS"
+   },
+   {
+    "step": "6.7L",
+    "title": "newest run rewritten and re-signed with the forger's own key, verify pinned",
+    "where": "LOCAL copy + REAL KMS",
+    "expected": "exit 1; contains 'signature INVALID'; lacks 'does not match'; lacks 'differs from the manifest'",
+    "actual": "exit 1: 1 problem(s)\nTAMPERED/INCONSISTENT: 20261129T020303943556Z-8fe82481: signature INVALID",
+    "result": "PASS"
+   },
+   {
+    "step": "6.7S",
+    "title": "newest run rewritten and re-signed with the forger's own key, verify pinned",
+    "where": "REAL S3 + REAL KMS",
+    "expected": "exit 1; contains 'signature INVALID'; lacks 'does not match'; lacks 'differs from the manifest'",
+    "actual": "exit 1: NOTE: S3: checked the current version of each object only\n1 problem(s)\nTAMPERED/INCONSISTENT: 20261129T020303943556Z-8fe82481: signature INVALID",
+    "result": "PASS"
+   },
+   {
+    "step": "6.8L",
+    "title": "same store, verify NOT pinned: accepted (documented limit: unpinned verify is a consistency check)",
+    "where": "LOCAL copy + REAL KMS",
+    "expected": "exit 0; contains 'pass --key-id to pin'",
+    "actual": "exit 0: NOTE: signature checked against the key named in the manifest; pass --key-id to pin the expected key\nOK: 3 run(s) verified (manifest and evidence hashes, 3 signature(s), chain links)",
+    "result": "PASS (documented limit)"
+   },
+   {
+    "step": "6.8S",
+    "title": "same store, verify NOT pinned: accepted (documented limit: unpinned verify is a consistency check)",
+    "where": "REAL S3 + REAL KMS",
+    "expected": "exit 0; contains 'pass --key-id to pin'",
+    "actual": "exit 0: NOTE: signature checked against the key named in the manifest; pass --key-id to pin the expected key\nNOTE: S3: checked the current version of each object only\nOK: 3 run(s) verified (manifest and evidence hashes, 3 signature(s), chain links)",
+    "result": "PASS (documented limit)"
+   },
+   {
+    "step": "6.9L",
+    "title": "middle run deleted (23 real DeleteObject calls on the copied prefix)",
+    "where": "LOCAL copy + REAL KMS",
+    "expected": "exit 1; contains 'previous run 20261129T020250065173Z-19fbec66 is missing (deleted?)'",
+    "actual": "exit 1: 1 problem(s)\nTAMPERED/INCONSISTENT: 20261129T020303943556Z-8fe82481: previous run 20261129T020250065173Z-19fbec66 is missing (deleted?)",
+    "result": "PASS"
+   },
+   {
+    "step": "6.9S",
+    "title": "middle run deleted (23 real DeleteObject calls on the copied prefix)",
+    "where": "REAL S3 + REAL KMS",
+    "expected": "exit 1; contains 'previous run 20261129T020250065173Z-19fbec66 is missing (deleted?)'",
+    "actual": "exit 1: NOTE: S3: checked the current version of each object only\n1 problem(s)\nTAMPERED/INCONSISTENT: 20261129T020303943556Z-8fe82481: previous run 20261129T020250065173Z-19fbec66 is missing (deleted?)",
+    "result": "PASS"
+   },
+   {
+    "step": "6.10L",
+    "title": "unsigned, correctly hashed and chained run inserted after the newest, verify pinned",
+    "where": "LOCAL copy + REAL KMS",
+    "expected": "exit 1; contains 'unsigned but a signing key was required'; contains 'unsigned after signed runs'",
+    "actual": "exit 1: 2 problem(s)\nTAMPERED/INCONSISTENT: 20261129T022146952100Z-f0f0f0f0: unsigned but a signing key was required\nTAMPERED/INCONSISTENT: 20261129T022146952100Z-f0f0f0f0: unsigned after signed runs (signature stripped?)",
+    "result": "PASS"
+   },
+   {
+    "step": "6.10S",
+    "title": "unsigned, correctly hashed and chained run inserted after the newest, verify pinned",
+    "where": "REAL S3 + REAL KMS",
+    "expected": "exit 1; contains 'unsigned but a signing key was required'; contains 'unsigned after signed runs'",
+    "actual": "exit 1: NOTE: S3: checked the current version of each object only\n2 problem(s)\nTAMPERED/INCONSISTENT: 20261129T022146952100Z-f0f0f0f0: unsigned but a signing key was required\nTAMPERED/INCONSISTENT: 20261129T022146952100Z-f0f0f0f0: unsigned after signed runs (signature stripped?)",
+    "result": "PASS"
+   },
+   {
+    "step": "6.11L",
+    "title": "same store, verify not pinned: still fails (unsigned after signed)",
+    "where": "LOCAL copy + REAL KMS",
+    "expected": "exit 1; contains 'unsigned after signed runs'",
+    "actual": "exit 1: NOTE: 20261129T022146952100Z-f0f0f0f0: unsigned\nNOTE: signature checked against the key named in the manifest; pass --key-id to pin the expected key\n1 problem(s)\nTAMPERED/INCONSISTENT: 20261129T022146952100Z-f0f0f0f0: unsigned after signed runs (signature stripped?)",
+    "result": "PASS"
+   },
+   {
+    "step": "6.11S",
+    "title": "same store, verify not pinned: still fails (unsigned after signed)",
+    "where": "REAL S3 + REAL KMS",
+    "expected": "exit 1; contains 'unsigned after signed runs'",
+    "actual": "exit 1: NOTE: 20261129T022146952100Z-f0f0f0f0: unsigned\nNOTE: signature checked against the key named in the manifest; pass --key-id to pin the expected key\nNOTE: S3: checked the current version of each object only\n1 problem(s)\nTAMPERED/INCONSISTENT: 20261129T022146952100Z-f0f0f0f0: unsigned after signed runs (signature stripped?)",
+    "result": "PASS"
+   },
+   {
+    "step": "6.12L",
+    "title": "KNOWN GAP: newest run deleted (23 real DeleteObject calls) -> verify is expected NOT to notice",
+    "where": "LOCAL copy + REAL KMS",
+    "expected": "exit 0; contains 'OK: 2 run(s) verified'",
+    "actual": "exit 0: OK: 2 run(s) verified (manifest and evidence hashes, 2 signature(s), chain links)",
+    "result": "KNOWN GAP CONFIRMED (undetected)"
+   },
+   {
+    "step": "6.12S",
+    "title": "KNOWN GAP: newest run deleted (23 real DeleteObject calls) -> verify is expected NOT to notice",
+    "where": "REAL S3 + REAL KMS",
+    "expected": "exit 0; contains 'OK: 2 run(s) verified'",
+    "actual": "exit 0: NOTE: S3: checked the current version of each object only\nOK: 2 run(s) verified (manifest and evidence hashes, 2 signature(s), chain links)",
+    "result": "KNOWN GAP CONFIRMED (undetected)"
+   },
+   {
+    "step": "6.13",
+    "title": "what does show the truncation: S3 versioning keeps a delete marker per deleted object",
+    "where": "REAL S3",
+    "expected": "23 delete markers",
+    "actual": "23 delete markers",
+    "result": "PASS"
+   },
+   {
+    "step": "7.1",
+    "title": "PutObject with no encryption header",
+    "where": "REAL S3 (caller is an administrator; the bucket policy denies it)",
+    "expected": "AccessDenied",
+    "actual": "AccessDenied",
+    "result": "PASS"
+   },
+   {
+    "step": "7.2",
+    "title": "PutObject with SSE-S3",
+    "where": "REAL S3 (caller is an administrator; the bucket policy denies it)",
+    "expected": "AccessDenied",
+    "actual": "AccessDenied",
+    "result": "PASS"
+   },
+   {
+    "step": "7.3",
+    "title": "PutObject with aws:kms but no key id (would fall back to aws/s3)",
+    "where": "REAL S3 (caller is an administrator; the bucket policy denies it)",
+    "expected": "AccessDenied",
+    "actual": "AccessDenied",
+    "result": "PASS"
+   },
+   {
+    "step": "7.4",
+    "title": "PutObject with aws:kms and another symmetric key (the AWS managed aws/s3 key)",
+    "where": "REAL S3 (caller is an administrator; the bucket policy denies it)",
+    "expected": "AccessDenied",
+    "actual": "AccessDenied",
+    "result": "PASS"
+   },
+   {
+    "step": "8.1",
+    "title": "collector role: kms:Sign on key/<signing-key-id>",
+    "where": "SIMULATED: iam:SimulatePrincipalPolicy on the function role (identity policies and SCPs; resource policies are not evaluated, and neither the key policies nor the bucket policy grant this role anything)",
+    "expected": "allowed",
+    "actual": "allowed",
+    "result": "PASS"
+   },
+   {
+    "step": "8.2",
+    "title": "collector role: kms:Sign MessageType=RAW on key/<signing-key-id>",
+    "where": "SIMULATED: iam:SimulatePrincipalPolicy on the function role (identity policies and SCPs; resource policies are not evaluated, and neither the key policies nor the bucket policy grant this role anything)",
+    "expected": "implicitDeny or explicitDeny",
+    "actual": "implicitDeny",
+    "result": "PASS"
+   },
+   {
+    "step": "8.3",
+    "title": "collector role: kms:Sign on key/<evidence-key-id>",
+    "where": "SIMULATED: iam:SimulatePrincipalPolicy on the function role (identity policies and SCPs; resource policies are not evaluated, and neither the key policies nor the bucket policy grant this role anything)",
+    "expected": "implicitDeny or explicitDeny",
+    "actual": "implicitDeny",
+    "result": "PASS"
+   },
+   {
+    "step": "8.4",
+    "title": "collector role: kms:ScheduleKeyDeletion on key/<signing-key-id>",
+    "where": "SIMULATED: iam:SimulatePrincipalPolicy on the function role (identity policies and SCPs; resource policies are not evaluated, and neither the key policies nor the bucket policy grant this role anything)",
+    "expected": "implicitDeny or explicitDeny",
+    "actual": "implicitDeny",
+    "result": "PASS"
+   },
+   {
+    "step": "8.5",
+    "title": "collector role: kms:ScheduleKeyDeletion on key/<evidence-key-id>",
+    "where": "SIMULATED: iam:SimulatePrincipalPolicy on the function role (identity policies and SCPs; resource policies are not evaluated, and neither the key policies nor the bucket policy grant this role anything)",
+    "expected": "implicitDeny or explicitDeny",
+    "actual": "implicitDeny",
+    "result": "PASS"
+   },
+   {
+    "step": "8.6",
+    "title": "collector role: kms:DisableKey on key/<signing-key-id>",
+    "where": "SIMULATED: iam:SimulatePrincipalPolicy on the function role (identity policies and SCPs; resource policies are not evaluated, and neither the key policies nor the bucket policy grant this role anything)",
+    "expected": "implicitDeny or explicitDeny",
+    "actual": "implicitDeny",
+    "result": "PASS"
+   },
+   {
+    "step": "8.7",
+    "title": "collector role: kms:PutKeyPolicy on key/<signing-key-id>",
+    "where": "SIMULATED: iam:SimulatePrincipalPolicy on the function role (identity policies and SCPs; resource policies are not evaluated, and neither the key policies nor the bucket policy grant this role anything)",
+    "expected": "implicitDeny or explicitDeny",
+    "actual": "implicitDeny",
+    "result": "PASS"
+   },
+   {
+    "step": "8.8",
+    "title": "collector role: s3:PutObject on grc-liveproof-1128-<account-id>-us-east-1/evidence/x.json",
+    "where": "SIMULATED: iam:SimulatePrincipalPolicy on the function role (identity policies and SCPs; resource policies are not evaluated, and neither the key policies nor the bucket policy grant this role anything)",
+    "expected": "allowed",
+    "actual": "allowed",
+    "result": "PASS"
+   },
+   {
+    "step": "8.9",
+    "title": "collector role: s3:PutObject on grc-liveproof-1128-<account-id>-us-east-1/proof-tamper-2/x.json",
+    "where": "SIMULATED: iam:SimulatePrincipalPolicy on the function role (identity policies and SCPs; resource policies are not evaluated, and neither the key policies nor the bucket policy grant this role anything)",
+    "expected": "implicitDeny or explicitDeny",
+    "actual": "implicitDeny",
+    "result": "PASS"
+   },
+   {
+    "step": "8.10",
+    "title": "collector role: s3:DeleteObject on grc-liveproof-1128-<account-id>-us-east-1/evidence/x.json",
+    "where": "SIMULATED: iam:SimulatePrincipalPolicy on the function role (identity policies and SCPs; resource policies are not evaluated, and neither the key policies nor the bucket policy grant this role anything)",
+    "expected": "implicitDeny or explicitDeny",
+    "actual": "implicitDeny",
+    "result": "PASS"
+   },
+   {
+    "step": "8.11",
+    "title": "collector role: s3:DeleteObjectVersion on grc-liveproof-1128-<account-id>-us-east-1/evidence/x.json",
+    "where": "SIMULATED: iam:SimulatePrincipalPolicy on the function role (identity policies and SCPs; resource policies are not evaluated, and neither the key policies nor the bucket policy grant this role anything)",
+    "expected": "implicitDeny or explicitDeny",
+    "actual": "implicitDeny",
+    "result": "PASS"
+   },
+   {
+    "step": "8.12",
+    "title": "collector role: s3:PutBucketPolicy on grc-liveproof-1128-<account-id>-us-east-1",
+    "where": "SIMULATED: iam:SimulatePrincipalPolicy on the function role (identity policies and SCPs; resource policies are not evaluated, and neither the key policies nor the bucket policy grant this role anything)",
+    "expected": "implicitDeny or explicitDeny",
+    "actual": "implicitDeny",
+    "result": "PASS"
+   },
+   {
+    "step": "8.13",
+    "title": "collector role: s3:PutBucketVersioning on grc-liveproof-1128-<account-id>-us-east-1",
+    "where": "SIMULATED: iam:SimulatePrincipalPolicy on the function role (identity policies and SCPs; resource policies are not evaluated, and neither the key policies nor the bucket policy grant this role anything)",
+    "expected": "implicitDeny or explicitDeny",
+    "actual": "implicitDeny",
+    "result": "PASS"
+   },
+   {
+    "step": "8.14",
+    "title": "collector role: s3:PutLifecycleConfiguration on grc-liveproof-1128-<account-id>-us-east-1",
+    "where": "SIMULATED: iam:SimulatePrincipalPolicy on the function role (identity policies and SCPs; resource policies are not evaluated, and neither the key policies nor the bucket policy grant this role anything)",
+    "expected": "implicitDeny or explicitDeny",
+    "actual": "implicitDeny",
+    "result": "PASS"
+   },
+   {
+    "step": "8.15",
+    "title": "collector role: iam:PutRolePolicy on role/grc-liveproof-1128-function",
+    "where": "SIMULATED: iam:SimulatePrincipalPolicy on the function role (identity policies and SCPs; resource policies are not evaluated, and neither the key policies nor the bucket policy grant this role anything)",
+    "expected": "implicitDeny or explicitDeny",
+    "actual": "implicitDeny",
+    "result": "PASS"
+   },
+   {
+    "step": "9.1",
+    "title": "primary evidence/ objects unchanged by the tamper tests (keys and ETags)",
+    "where": "REAL S3",
+    "expected": "69 objects, same ETags",
+    "actual": "69 objects, same ETags",
+    "result": "PASS"
+   },
+   {
+    "step": "9.2",
+    "title": "final pinned verify of the primary store",
+    "where": "REAL S3 + REAL KMS",
+    "expected": "exit 0; contains 'OK: 3 run(s) verified (manifest and evidence hashes, 3 signature(s), chain links)'",
+    "actual": "exit 0: NOTE: S3: checked the current version of each object only\nOK: 3 run(s) verified (manifest and evidence hashes, 3 signature(s), chain links)",
+    "result": "PASS"
+   },
+   {
+    "step": "10.1",
+    "title": "CloudTrail: one kms:Sign event per run on the signing key, all by the function role",
+    "where": "REAL CloudTrail",
+    "expected": "{\"arn:aws:iam::<account-id>:role/grc-liveproof-1128-function\": 3}",
+    "actual": "{\"arn:aws:iam::<account-id>:role/grc-liveproof-1128-function\": 3}",
+    "result": "PASS"
+   }
+  ]
+ }
+}
