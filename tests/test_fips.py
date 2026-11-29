@@ -3,8 +3,11 @@ the standard hostnames), so these tests use the real ``aws_session`` and fake cl
 
 from __future__ import annotations
 
+import hashlib
+import json
 import socket
 from types import SimpleNamespace
+from urllib.parse import urlsplit
 
 import pytest
 from botocore.exceptions import ClientError
@@ -191,3 +194,116 @@ def test_collector_end_to_end_with_cloud_control_listing(make_ctx, session, monk
     assert [
         f.message.endswith("eu-west-1") for f in ev.findings if f.resource == "regions_out_of_scope"
     ] == [True]
+
+
+# ------------------------------------------------------------------------ Identity Center sign-in
+class _Sent(Exception):
+    """Raised from a request-created hook: carries the host and stops before any network use."""
+
+
+def _capture(**kwargs):
+    raise _Sent(urlsplit(kwargs["request"].url).hostname)
+
+
+def _request_host(sess, service, region, operation, **params):
+    # The host of a real request, from botocore's endpoint rules: meta.endpoint_url comes from
+    # the older endpoints.json and disagrees with them for sso and sso-oidc in GovCloud.
+    client = sess.client(service, region_name=region)
+    client.meta.events.register_first("request-created", _capture)
+    with pytest.raises(_Sent) as sent:
+        getattr(client, operation)(**params)
+    return str(sent.value)
+
+
+_PORTAL = ("get_role_credentials", {"roleName": "r", "accountId": "1" * 12, "accessToken": "t"})
+_OIDC = ("create_token", {"clientId": "c", "clientSecret": "s", "grantType": "refresh_token"})
+_KMS = ("list_keys", {})
+_S3 = ("list_buckets", {})
+_STS = ("get_caller_identity", {})
+_ADMIN = ("list_instances", {})
+
+
+@pytest.mark.parametrize(
+    "service,region,call,expected",
+    [
+        # Commercial: the portal has no FIPS hostname at all, so it alone leaves FIPS; token
+        # refresh keeps FIPS on the dual-stack domain, the only place its FIPS host exists.
+        ("sso", "us-east-2", _PORTAL, "portal.sso.us-east-2.amazonaws.com"),
+        ("sso-oidc", "us-east-2", _OIDC, "oidc-fips.us-east-2.api.aws"),
+        ("kms", "us-east-2", _KMS, "kms-fips.us-east-2.amazonaws.com"),
+        ("s3", "us-east-2", _S3, "s3-fips.us-east-2.amazonaws.com"),
+        ("sts", "us-east-2", _STS, "sts-fips.us-east-2.amazonaws.com"),
+        ("sso-admin", "us-east-2", _ADMIN, "sso-fips.us-east-2.amazonaws.com"),
+        # GovCloud: untouched. botocore's rules already use the standard hosts for these.
+        ("sso", "us-gov-west-1", _PORTAL, "portal.sso.us-gov-west-1.amazonaws.com"),
+        ("sso-oidc", "us-gov-west-1", _OIDC, "oidc.us-gov-west-1.amazonaws.com"),
+        ("kms", "us-gov-west-1", _KMS, "kms-fips.us-gov-west-1.amazonaws.com"),
+        ("s3", "us-gov-west-1", _S3, "s3-fips.us-gov-west-1.amazonaws.com"),
+        ("sts", "us-gov-west-1", _STS, "sts.us-gov-west-1.amazonaws.com"),
+        ("sso-admin", "us-gov-west-1", _ADMIN, "sso.us-gov-west-1.amazonaws.com"),
+    ],
+)
+def test_only_the_commercial_identity_center_portal_leaves_fips(service, region, call, expected):
+    sess = real_aws_session(True, region_name=region)
+    assert _request_host(sess, service, region, call[0], **call[1]) == expected
+
+
+# "nowhere-1" is in no partition botocore knows: the override is skipped, not raised from.
+@pytest.mark.parametrize("region", ["us-gov-east-1", "nowhere-1"])
+def test_other_partitions_and_unmapped_regions_match_stock_botocore(region):
+    import boto3
+    import botocore.session
+
+    core = botocore.session.get_session()
+    core.set_config_variable("use_fips_endpoint", True)
+    stock, ours = boto3.Session(botocore_session=core), real_aws_session(True)
+    for service, call in (("sso", _PORTAL), ("sso-oidc", _OIDC), ("sts", _STS)):
+        args = (service, region, call[0])
+        assert _request_host(ours, *args, **call[1]) == _request_host(stock, *args, **call[1])
+    assert _request_host(ours, "sso", "nowhere-1", *_PORTAL[:1], **_PORTAL[1]) == (
+        "portal.sso-fips.nowhere-1.amazonaws.com"
+    )
+
+
+@pytest.mark.parametrize(
+    "cached,expected",
+    [
+        ({"expiresAt": "2099-01-01T00:00:00Z"}, "portal.sso.us-east-2.amazonaws.com"),
+        (  # expired: the chain refreshes it through sso-oidc before calling the portal
+            {
+                "expiresAt": "2020-01-01T00:00:00Z",
+                "refreshToken": "r",
+                "clientId": "c",
+                "clientSecret": "s",
+                "registrationExpiresAt": "2099-01-01T00:00:00Z",
+            },
+            "oidc-fips.us-east-2.api.aws",
+        ),
+    ],
+)
+def test_sso_profile_credentials_bootstrap_hosts(tmp_path, monkeypatch, cached, expected):
+    """The reported bug: an Identity Center profile could not get credentials under FIPS."""
+    import botocore.credentials
+    import botocore.tokens
+
+    config = tmp_path / "config"
+    config.write_text(
+        "[profile sso-test]\nsso_session = test\nsso_account_id = 111122223333\n"
+        "sso_role_name = Reader\nregion = us-east-2\n"
+        "[sso-session test]\nsso_region = us-east-2\nsso_start_url = https://example.test/start\n"
+    )
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    name = hashlib.sha1(b"test", usedforsecurity=False).hexdigest()  # botocore's cache file name
+    (cache / f"{name}.json").write_text(json.dumps({"accessToken": "t", **cached}))
+    monkeypatch.setenv("AWS_CONFIG_FILE", str(config))
+    monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(tmp_path / "absent"))
+    # botocore fixes the cache directory at import; point it away from the real ~/.aws.
+    monkeypatch.setattr(botocore.credentials.SSOProvider, "_SSO_TOKEN_CACHE_DIR", str(cache))
+    monkeypatch.setattr(botocore.tokens.SSOTokenProvider, "_SSO_TOKEN_CACHE_DIR", str(cache))
+
+    sess = real_aws_session(True, profile_name="sso-test")
+    sess.events.register_first("request-created", _capture)
+    with pytest.raises(_Sent) as sent:
+        sess.client("sts").get_caller_identity()
+    assert str(sent.value) == expected
