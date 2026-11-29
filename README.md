@@ -98,7 +98,7 @@ pip install --require-hashes -r requirements/requirements-ai.txt
 
 - One Claude Sonnet 5.5 request per control, about $0.01 each. `--control SC-7 --control AC-2` limits it.
 - Claude gets each record's collector, title, status, summary, collection time, region and finding messages, under aliases (E1, E2, ...). Evidence IDs, finding resources and the raw `data` block stay local. Account IDs, GCP project IDs and ARNs are masked in the text that is sent. Other names in summaries and finding messages, such as a bucket or user name, are sent as they are.
-- A draft keeps only citations of records that were sent for that control, and the Markdown lists the real evidence IDs behind them. A reply with an unknown status or no valid citation is reported as not drafted rather than printed.
+- The Markdown labels each cited record with its alias and real evidence ID. A reply with an unknown status, a narrative without a citation, a range of records, or a citation of a record that was not sent for that control is reported as not drafted rather than printed. The check covers which records are cited, not whether they support the claim.
 - The Anthropic API is a commercial service. Don't run this on evidence from a GovCloud, CUI or FedRAMP-authorized environment unless your authorization covers that data flow.
 - The output is a draft for a person to check against the cited evidence, never evidence itself.
 

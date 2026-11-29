@@ -46,8 +46,11 @@ def _ok(payload):
         "status": "partially_implemented",
         "narrative": "Flow logs are on [E2]; one group exposes SSH [E1].",
         "gaps": ["Close port 22", 7],
-        "citations": ["E1", "E2", "E9"],
     }, (100, 20)
+
+
+def _first(payload):
+    return {"status": "implemented", "narrative": "Logged [E1].", "gaps": []}, (100, 20)
 
 
 def test_payload_uses_aliases_and_leaves_out_accounts_resources_and_raw_data():
@@ -83,23 +86,24 @@ def test_aws_error_text_and_project_ids_are_masked():
     assert "Project <account> in <account> checked" in text
 
 
-def test_drafts_keep_only_valid_citations_and_skip_controls_without_evidence():
+def test_drafts_label_cited_evidence_and_skip_controls_without_evidence():
     sent = []
 
     def ask(payload):
         sent.append(payload["control"]["id"])
-        return _ok(payload)
+        return _ok(payload) if payload["control"]["id"] == "SC-7" else _first(payload)
 
     drafts, tokens = narrate.narrate(EVIDENCE, "nist_800_53", ask=ask)
 
     assert sorted(sent) == ["AU-12", "SC-7"]  # every other control has no automated evidence
     sc7 = next(d for d in drafts if d.control == "SC-7")
     assert sc7.status == "partially_implemented" and sc7.gaps == ["Close port 22"]
-    assert sc7.evidence == sorted(
-        ["aws.network_exposure/123456789012/us-east-1", "aws.vpc_flow_logs/123456789012/us-east-1"]
-    )
+    assert sc7.evidence == {
+        "E1": "aws.network_exposure/123456789012/us-east-1",
+        "E2": "aws.vpc_flow_logs/123456789012/us-east-1",
+    }
     au12 = next(d for d in drafts if d.control == "AU-12")
-    assert au12.evidence == ["aws.vpc_flow_logs/123456789012/us-east-1"]  # E2 is not AU-12's
+    assert au12.evidence == {"E1": "aws.vpc_flow_logs/123456789012/us-east-1"}  # its own E1
     assert tokens == (200, 40)
     assert narrate.cost(tokens) == pytest.approx((200 * 2 + 40 * 10) / 1e6)
 
@@ -107,20 +111,41 @@ def test_drafts_keep_only_valid_citations_and_skip_controls_without_evidence():
 @pytest.mark.parametrize(
     "reply",
     [
-        {"status": "done", "narrative": "x", "gaps": [], "citations": ["E1"]},
-        {"status": "implemented", "narrative": "x", "gaps": [], "citations": ["E7"]},
-        {"status": "implemented", "narrative": None, "gaps": [], "citations": ["E1"]},
+        {"status": "done", "narrative": "x [E1]", "gaps": []},
+        {"status": "implemented", "narrative": None, "gaps": []},
+        {"status": "implemented", "narrative": "cites nothing", "gaps": ["only here [E1]"]},
+        {"status": "implemented", "narrative": "real [E1], invented [E7]", "gaps": []},
+        {"status": "implemented", "narrative": "real [E1]", "gaps": ["invented [E1, E7]"]},
+        {"status": "implemented", "narrative": "real [E1], and E7 shows more", "gaps": []},
+        {"status": "implemented", "narrative": "real [E1], wrong case [e2]", "gaps": []},
+        {"status": "implemented", "narrative": "a range [E1-E2]", "gaps": []},
+        {"status": "implemented", "narrative": "a range [E1]-[E2]", "gaps": []},
     ],
 )
 def test_bad_replies_and_failed_calls_become_errors_not_drafts(reply):
-    drafts, _ = narrate.narrate(EVIDENCE, "nist_800_53", ["SC-7"], ask=lambda p: (reply, (1, 1)))
+    drafts, tokens = narrate.narrate(
+        EVIDENCE, "nist_800_53", ["SC-7"], ask=lambda p: (reply, (3, 4))
+    )
     assert drafts[0].error and not drafts[0].narrative
+    assert tokens == (3, 4)  # a rejected reply was still paid for
 
     def boom(payload):
         raise ValueError("Claude stopped with refusal")
 
     drafts, tokens = narrate.narrate(EVIDENCE, "nist_800_53", ["SC-7"], ask=boom)
     assert drafts[0].error == "Claude stopped with refusal" and tokens == (0, 0)
+
+
+def test_labels_follow_the_records_sent_not_the_order_of_their_ids():
+    evidence = [_evidence(f"aws.z{20 - i}", Status.PASS, ["SC-7"]) for i in range(12)]
+
+    def ask(payload):
+        reply = {"status": "implemented", "narrative": "Last [E12], second [E2].", "gaps": []}
+        return reply, (1, 1)
+
+    drafts, _ = narrate.narrate(evidence, "nist_800_53", ["SC-7"], ask=ask)
+
+    assert list(drafts[0].evidence.items()) == [("E2", evidence[1].id), ("E12", evidence[11].id)]
 
 
 def test_markdown_marks_the_output_as_a_draft():
@@ -131,18 +156,19 @@ def test_markdown_marks_the_output_as_a_draft():
 
     assert "(draft)" in md and "`run-1`" in md and "Review every statement" in md
     assert "**Status:** partially implemented" in md and "- Close port 22" in md
+    assert "- [E1] `aws.network_exposure/123456789012/us-east-1`\n- [E2] `aws.vpc_flow_logs/" in md
     assert "## AC-2: Account Management\n\nNot drafted: timed out" in md
 
 
 def test_cli_narrates_a_verified_run_and_refuses_a_tampered_one(tmp_path, capsys, monkeypatch):
     deliver(run(_config(), now=NOW), [LocalSink(tmp_path)])
-    monkeypatch.setattr(cli, "narrate", lambda ev, fw, only: narrate.narrate(ev, fw, only, _ok))
+    monkeypatch.setattr(cli, "narrate", lambda ev, fw, only: narrate.narrate(ev, fw, only, _first))
 
     assert cli.main(["narrate", str(tmp_path), "--control", "AU-2"]) == 0
     out, err = capsys.readouterr()
     assert out.startswith("# NIST SP 800-53 Rev. 5 implementation statements (draft)")
     assert "## AU-2: Event logging" in out
-    assert "- `aws.cloudtrail/123456789012/global`" in out  # E2 and E9 do not exist for AU-2
+    assert "- [E1] `aws.cloudtrail/123456789012/global`" in out
     assert "1/1 controls drafted; 100 input + 20 output tokens" in err
 
     victim = next(p for p in sorted(latest_run_dir(tmp_path).glob("*cloudtrail*.json")))
