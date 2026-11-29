@@ -4,11 +4,13 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-29
+
 ### Upgrade notes
 Actions the repository owner or an operator has to take; nothing in the code does them for you.
 - **GitHub `release` environment.** The release workflow's publish job now runs in an environment named `release`. Create it in the repository settings with required reviewers and a deployment rule that allows only `v*.*.*` tags. If it doesn't exist, GitHub creates it unprotected on the first run and the job gates nothing.
 - **Tag ruleset.** Add a ruleset that restricts who can create `v*` tags. The workflow only checks that the tagged commit is on `main`.
-- **Terraform provider lock files.** `.gitignore` no longer ignores `deploy/terraform/.terraform.lock.hcl` and `deploy/terraform/reader_role/.terraform.lock.hcl`, but the files aren't committed yet. Generate them with `terraform -chdir=deploy/terraform init -backend=false` (and the same for `reader_role`), review them and commit them.
+- **Terraform provider lock files.** `deploy/terraform/.terraform.lock.hcl` and `deploy/terraform/reader_role/.terraform.lock.hcl` are now committed (AWS provider 6.74.0, with hashes for Linux, macOS and Windows). They apply when Terraform runs in those directories; a root module that calls them uses its own lock.
 - **Re-apply both Terraform modules.** The collector module and the reader role in each member account change IAM (`apigateway:GET` scope, `kms:Encrypt` removed). After the apply, `terraform destroy`, a change that replaces either KMS key, and `enable_signing = false` fail at plan.
 - **Expect new findings on the first run.** `aws.s3_security`, `aws.vpc_flow_logs`, `aws.network_exposure`, `aws.iam_privileged_access` and `gcp.firewall_exposure` are stricter (see Fixed), so results that passed can now be `fail` or `error`.
 - **Expect new HIGH and MEDIUM findings from two existing collectors.** `aws.network_exposure` now reports UDP on sensitive ports (HIGH). `aws.iam_privileged_access` now reports `iam:PassRole` on all roles (HIGH), a role trust policy open to any AWS principal with no Condition (HIGH), and a trust for another account without an `sts:ExternalId` condition (MEDIUM). Records that passed can now be `fail`, and a role with no readable trust document makes the record `error`. Nothing in your accounts changed; the checks did (see Fixed).
@@ -124,6 +126,7 @@ Actions the repository owner or an operator has to take; nothing in the code doe
 ### Security
 - Closed findings from a security scan (see the commit history for details).
 
-[Unreleased]: https://github.com/DustyStudy/grc-evidence-automation/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/DustyStudy/grc-evidence-automation/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/DustyStudy/grc-evidence-automation/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/DustyStudy/grc-evidence-automation/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/DustyStudy/grc-evidence-automation/releases/tag/v0.1.0
