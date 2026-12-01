@@ -5,7 +5,10 @@ Scope:
 - principals that are not administrator-equivalent but hold ``iam:PassRole`` on every role
   (HIGH: they can run code as any role a service can assume);
 - role trust policies: any AWS principal with no Condition (HIGH), or another AWS account
-  with no ``sts:ExternalId`` condition (MEDIUM).
+  with no ``sts:ExternalId`` condition (MEDIUM);
+- roles that trust an IAM OIDC provider (GitHub Actions and the like): every one is listed with
+  its ARN, the provider and the conditions on the provider's claims (``oidc_trusts``). A GitHub
+  trust with no ``sub`` condition or a wildcard owner is HIGH, a wildcard repository MEDIUM.
 What is still not evaluated is listed in ``LIMITATIONS`` and written into the evidence.
 """
 
@@ -19,6 +22,7 @@ from grcevidence.collectors.aws.policy import (
     admin_statements,
     conditional,
     fetch_document,
+    oidc_trusts,
     pass_role_statements,
     trust_findings,
 )
@@ -33,8 +37,11 @@ LIMITATIONS = [
     "iam:PassRole is reported only when it covers every role, only for principals that are not "
     "already administrator-equivalent or service-linked, and on the policy holder (members of "
     "a group that holds it are not listed)",
-    "Role trust policies are checked for wildcard and other-account AWS principals only; "
-    "service and federated principals and who can reach a trusted principal are not evaluated",
+    "Role trust policies are checked for wildcard and other-account AWS principals, and GitHub "
+    "OIDC trusts for a missing sub condition or a StringLike wildcard in the owner or repository "
+    "of sub; the other conditions of an IAM OIDC provider trust (aud, branch, environment, "
+    "workflow) are recorded in oidc_trusts but not evaluated; service, SAML and other federated "
+    "principals and who can reach a trusted principal are not evaluated",
 ]
 _ANALYSES = (admin_statements, pass_role_statements)  # the "kind" index used by _grants
 _ESCALATION = (
@@ -123,11 +130,17 @@ class IamPrivilegedAccess(Collector):
                     note = CONDITIONAL_NOTE if all(c for *_, c in passes) else ""
                     extra.append(Finding(name, _ESCALATION + note, Severity.HIGH))
                 if list_key == "RoleDetailList":
-                    trust = trust_findings(principal.get("AssumeRolePolicyDocument"), ctx.account)
+                    document = principal.get("AssumeRolePolicyDocument")
+                    trust = trust_findings(document, ctx.account)
                     if trust:
                         trust_count += len(trust)
                         attrs["trust_findings"] = [message for message, _ in trust]
                         extra += [Finding(name, message, sev) for message, sev in trust]
+                    # Listed whether or not anything is wrong, so a signed record shows what
+                    # the role's OIDC trust was pinned to.
+                    if oidc := oidc_trusts(document):
+                        attrs["arn"] = principal["Arn"]
+                        attrs["oidc_trusts"] = oidc
                 if not attrs:
                     continue
                 if list_key == "RoleDetailList":

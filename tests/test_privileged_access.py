@@ -1,15 +1,18 @@
 """aws.iam_privileged_access against moto's IAM (GetAccountAuthorizationDetails, GetPolicy and
 GetPolicyVersion are all modelled), except the listing-without-document cases, which use a small
-stub client. The policy-analysis edge cases live in test_policy_analysis."""
+stub client. The policy-analysis edge cases live in test_policy_analysis; the OIDC trust ones
+are at the end of this file."""
 
 from __future__ import annotations
 
 import json
 from types import SimpleNamespace
 
-from grcevidence.collectors.aws.policy import CONDITIONAL_NOTE
+import pytest
+
+from grcevidence.collectors.aws.policy import CONDITIONAL_NOTE, oidc_trusts, trust_findings
 from grcevidence.collectors.aws.privileged import IamPrivilegedAccess
-from grcevidence.models import Status
+from grcevidence.models import Severity, Status
 
 ADMIN_ARN = "arn:aws:iam::aws:policy/AdministratorAccess"
 TRUST = json.dumps(
@@ -176,3 +179,183 @@ def test_privileged_access_unresolvable_policy_is_an_error(make_ctx):
     ev = IamPrivilegedAccess().execute(_ctx_with(make_ctx, _ListingWithoutDocument({})))
     assert ev.status == Status.ERROR
     assert "no default version document" in ev.findings[0].message
+
+
+# ------------------------------------------------------------------ OIDC trusts
+ME = "123456789012"  # conftest.ACCOUNT
+GH = "token.actions.githubusercontent.com"
+GH_ARN = f"arn:aws:iam::{ME}:oidc-provider/{GH}"
+EKS = "oidc.eks.us-east-1.amazonaws.com/id/EXAMPLE"
+AUD = {f"{GH}:aud": "sts.amazonaws.com"}
+BRANCH = "repo:acme/infra:ref:refs/heads/main"
+PINNED = f"{BRANCH}:job_workflow_ref:acme/infra/.github/workflows/deploy.yml@refs/heads/main"
+WILD = "GitHub OIDC trust has a StringLike sub with a wildcard in the "
+ANY_OWNER = WILD + "owner: repositories of other GitHub owners can assume the role"
+ANY_REPO = WILD + "repository name: other repositories of the owner can assume the role"
+NO_SUB = "GitHub OIDC trust has no sub condition: a workflow in any GitHub repository can assume the role"
+
+
+def _oidc(condition=None, provider=GH_ARN, **stmt):
+    stmt = {
+        "Effect": "Allow",
+        "Principal": {"Federated": provider},
+        "Action": "sts:AssumeRoleWithWebIdentity",
+        **stmt,
+    }
+    if condition:
+        stmt["Condition"] = condition
+    return {"Version": "2012-10-17", "Statement": [stmt]}
+
+
+def _sub(value, operator="StringLike"):
+    condition = {"StringEquals": dict(AUD)}
+    condition.setdefault(operator, {})[f"{GH}:sub"] = value
+    return condition
+
+
+def test_oidc_roles_are_listed_with_their_aud_and_sub_conditions(make_ctx, session):
+    iam = session.client("iam")
+    for name, sub in (("deploy-pinned", PINNED), ("deploy-branch", BRANCH)):
+        iam.create_role(
+            RoleName=name, AssumeRolePolicyDocument=json.dumps(_oidc(_sub(sub, "StringEquals")))
+        )
+    iam.create_role(RoleName="instance", AssumeRolePolicyDocument=TRUST)  # no Federated principal
+
+    ev = IamPrivilegedAccess().execute(make_ctx())
+
+    assert ev.status == Status.PASS and ev.findings == []
+    assert ev.data["role_trust_findings"] == 0 and ev.data["admin_roles"] == []
+    res = _by_id(ev)
+    assert sorted(res) == ["deploy-branch", "deploy-pinned"]  # "instance" is not listed, as before
+    assert res["deploy-pinned"] == {
+        "id": "deploy-pinned",
+        "type": "AWS::IAM::Role",
+        "compliant": True,
+        "attributes": {
+            "arn": f"arn:aws:iam::{ME}:role/deploy-pinned",
+            "oidc_trusts": [
+                {
+                    "provider": GH_ARN,
+                    "conditions": {
+                        "StringEquals": {f"{GH}:aud": ["sts.amazonaws.com"], f"{GH}:sub": [PINNED]}
+                    },
+                }
+            ],
+            "service_linked": False,
+        },
+    }
+    branch = res["deploy-branch"]["attributes"]["oidc_trusts"][0]["conditions"]
+    assert branch["StringEquals"][f"{GH}:sub"] == [BRANCH]
+
+
+def test_a_wildcard_github_sub_fails_the_record(make_ctx, session):
+    iam = session.client("iam")
+    iam.create_role(
+        RoleName="any-repo", AssumeRolePolicyDocument=json.dumps(_oidc(_sub("repo:acme/*")))
+    )
+    iam.create_role(
+        RoleName="anyone", AssumeRolePolicyDocument=json.dumps(_oidc({"StringEquals": AUD}))
+    )
+    ev = IamPrivilegedAccess().execute(make_ctx())
+    assert ev.status == Status.FAIL
+    assert sorted((f.resource, f.message, f.severity) for f in ev.findings) == [
+        ("any-repo", ANY_REPO, Severity.MEDIUM),
+        ("anyone", NO_SUB, Severity.HIGH),
+    ]
+    assert ev.data["role_trust_findings"] == 2
+    attrs = _by_id(ev)["any-repo"]["attributes"]
+    assert _by_id(ev)["any-repo"]["compliant"] is False
+    assert attrs["trust_findings"] == [ANY_REPO]
+    assert attrs["oidc_trusts"][0]["conditions"]["StringLike"] == {f"{GH}:sub": ["repo:acme/*"]}
+
+
+@pytest.mark.parametrize(
+    "document,expected",
+    [
+        (_oidc(), [(NO_SUB, Severity.HIGH)]),
+        (_oidc({"StringEquals": AUD}), [(NO_SUB, Severity.HIGH)]),
+        (_oidc(_sub("x", "StringNotLike")), [(NO_SUB, Severity.HIGH)]),
+        (_oidc({"StringEquals": {"aws:RequestedRegion": "us-east-1"}}), [(NO_SUB, Severity.HIGH)]),
+        (_oidc(_sub(PINNED, "StringEquals")), []),
+        (_oidc(_sub(BRANCH)), []),
+        (_oidc(_sub("repo:acme/infra:*")), []),  # any branch of one repository: recorded only
+        (_oidc(_sub("repo:acme/*", "StringEquals")), []),  # "*" is literal under StringEquals
+        (_oidc(_sub("repo:acme/*:ref:refs/heads/main")), [(ANY_REPO, Severity.MEDIUM)]),
+        (_oidc(_sub("repo:acme/infra-?")), [(ANY_REPO, Severity.MEDIUM)]),
+        (_oidc(_sub("repo:*")), [(ANY_OWNER, Severity.HIGH)]),
+        (_oidc(_sub("repo:acme*/infra:*")), [(ANY_OWNER, Severity.HIGH)]),
+        (_oidc(_sub("*", "ForAnyValue:StringLike")), [(ANY_OWNER, Severity.HIGH)]),
+        (
+            _oidc(_sub(["repo:acme/infra:*", "repo:*/infra:*"])),
+            [(ANY_OWNER, Severity.HIGH)],
+        ),
+        # Key and issuer case does not matter; an enterprise issuer is still GitHub.
+        (_oidc({"StringLike": {f"{GH.upper()}:SUB": "repo:acme/*"}}), [(ANY_REPO, Severity.MEDIUM)]),
+        (_oidc(provider=f"{GH_ARN}/acme-inc"), [(NO_SUB, Severity.HIGH)]),
+        (_oidc({"StringLike": {f"{GH}/acme-inc:sub": BRANCH}}, provider=f"{GH_ARN}/acme-inc"), []),
+        # A condition on another claim of the provider is recorded, not judged.
+        (_oidc({"StringEquals": {f"{GH}:repository": "acme/infra"}}), []),
+        # Other providers and Deny statements are not judged.
+        (_oidc(provider=f"arn:aws:iam::{ME}:oidc-provider/{EKS}"), []),
+        (_oidc(provider=f"arn:aws:iam::{ME}:saml-provider/idp"), []),
+        (_oidc(Effect="Deny"), []),
+    ],
+)  # fmt: skip
+def test_github_trust_findings(document, expected):
+    assert trust_findings(document, ME) == expected
+
+
+def test_oidc_trusts_records_provider_claims_only():
+    eks_arn = f"arn:aws-us-gov:iam::{ME}:oidc-provider/{EKS}"
+    document = {
+        "Statement": [
+            {
+                "Effect": "Allow",
+                "Principal": {"Federated": [eks_arn, f"arn:aws:iam::{ME}:saml-provider/idp"]},
+                "Condition": {
+                    "StringEquals": {f"{EKS}:aud": "sts.amazonaws.com", "aws:RequestedRegion": "x"},
+                    "StringLike": {f"{EKS}:sub": "system:serviceaccount:kube-system:*"},
+                    "Bool": {"aws:SecureTransport": "true"},
+                },
+            },
+            {"Effect": "Allow", "Principal": {"Federated": "cognito-identity.amazonaws.com"}},
+            {"Effect": "Allow", "Principal": {"Service": "ec2.amazonaws.com"}},
+            {"Effect": "Allow", "Principal": "*", "Condition": {"Bool": {"x": "true"}}},
+            {"Effect": "Deny", "Principal": {"Federated": GH_ARN}},
+        ]
+    }
+    assert oidc_trusts(document) == [
+        {
+            "provider": eks_arn,
+            "conditions": {
+                "StringEquals": {f"{EKS}:aud": ["sts.amazonaws.com"]},
+                "StringLike": {f"{EKS}:sub": ["system:serviceaccount:kube-system:*"]},
+            },
+        }
+    ]
+    assert oidc_trusts(_oidc()) == [{"provider": GH_ARN, "conditions": {}}]
+    with pytest.raises(ValueError):
+        oidc_trusts(None)
+
+
+def test_oidc_record_does_not_depend_on_policy_or_listing_order(make_ctx, session):
+    subs = ["repo:acme/infra:environment:prod", BRANCH]
+    eks_arn = f"arn:aws:iam::{ME}:oidc-provider/{EKS}"
+    github = _oidc({"StringEquals": {**AUD, f"{GH}:sub": subs}})["Statement"][0]
+    eks = _oidc({"StringEquals": {f"{EKS}:aud": "sts.amazonaws.com"}}, eks_arn)["Statement"][0]
+    reordered = {
+        **github,
+        "Condition": {"StringEquals": {f"{GH}:sub": subs[::-1], **AUD}},
+    }
+    one = {"Version": "2012-10-17", "Statement": [github, eks]}
+    other = {"Version": "2012-10-17", "Statement": [eks, reordered]}
+    assert oidc_trusts(one) == oidc_trusts(other)
+    assert [t["provider"] for t in oidc_trusts(one)] == [eks_arn, GH_ARN]
+
+    iam = session.client("iam")
+    iam.create_role(RoleName="deploy", AssumeRolePolicyDocument=json.dumps(one))
+    first = IamPrivilegedAccess().execute(make_ctx())
+    iam.update_assume_role_policy(RoleName="deploy", PolicyDocument=json.dumps(other))
+    second = IamPrivilegedAccess().execute(make_ctx())
+    assert first.status == Status.PASS
+    assert first.sha256 == second.sha256 and first.verify()
