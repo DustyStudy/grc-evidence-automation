@@ -5,7 +5,8 @@ Scope:
 - principals that are not administrator-equivalent but hold ``iam:PassRole`` on every role
   (HIGH: they can run code as any role a service can assume);
 - role trust policies: any AWS principal with no Condition (HIGH), or another AWS account
-  with no ``sts:ExternalId`` condition (MEDIUM);
+  with no ``sts:ExternalId`` condition (MEDIUM), unless ``parameters.first_party_account_ids``
+  declares that account the organization's own (recorded as ``first_party_account_ids``);
 - roles that trust an IAM OIDC provider (GitHub Actions and the like): every one is listed with
   its ARN, the provider and the conditions on the provider's claims (``oidc_trusts``). A GitHub
   trust with no ``sub`` condition or a wildcard owner is HIGH, a wildcard repository MEDIUM.
@@ -42,6 +43,10 @@ LIMITATIONS = [
     "of sub; the other conditions of an IAM OIDC provider trust (aud, branch, environment, "
     "workflow) are recorded in oidc_trusts but not evaluated; service, SAML and other federated "
     "principals and who can reach a trusted principal are not evaluated",
+    "sts:ExternalId is not required of a trust for an AWS account in first_party_account_ids "
+    "(from parameters.first_party_account_ids): the list is the operator's declaration of the "
+    "organization's own accounts and is not verified against AWS Organizations, and the roles "
+    "that trust those accounts are not listed for it",
 ]
 _ANALYSES = (admin_statements, pass_role_statements)  # the "kind" index used by _grants
 _ESCALATION = (
@@ -70,6 +75,7 @@ class IamPrivilegedAccess(Collector):
     def collect(self, ctx: Context) -> Result:
         iam = ctx.client("iam")
         limit = ctx.params.max_items_per_check
+        first_party = sorted(set(ctx.params.first_party_account_ids))
         details: dict[str, list[dict[str, Any]]] = {k: [] for k, *_ in _KINDS}
         details["Policies"] = []
         truncated = False
@@ -131,7 +137,7 @@ class IamPrivilegedAccess(Collector):
                     extra.append(Finding(name, _ESCALATION + note, Severity.HIGH))
                 if list_key == "RoleDetailList":
                     document = principal.get("AssumeRolePolicyDocument")
-                    trust = trust_findings(document, ctx.account)
+                    trust = trust_findings(document, ctx.account, first_party)
                     if trust:
                         trust_count += len(trust)
                         attrs["trust_findings"] = [message for message, _ in trust]
@@ -164,6 +170,7 @@ class IamPrivilegedAccess(Collector):
         data["admin_policies"] = sorted(arn for arn in local if managed(arn)[0])
         data["pass_role_principals"] = sorted(pass_role)
         data["role_trust_findings"] = trust_count
+        data["first_party_account_ids"] = first_party  # what the ExternalId rule exempted
         examined = limit - budget
         return Result(
             summary=(
