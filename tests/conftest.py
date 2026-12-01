@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import socket
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import boto3
+import moto.s3.models
 import pytest
 from moto import mock_aws
 
@@ -57,6 +58,17 @@ def aws_env(monkeypatch):
 
     for mod in (runner, cli, lambda_handler):
         monkeypatch.setattr(mod, "aws_session", _moto_session)
+
+    # moto orders an object's versions by timestamp alone, so a put and a delete in one clock
+    # tick (about 16 ms on Windows before Python 3.13) leave the older one IsLatest. S3 orders
+    # them by arrival, so give moto's S3 a clock that never repeats.
+    moto_utcnow, last = moto.s3.models.utcnow, [datetime.min]
+
+    def _strictly_increasing() -> datetime:
+        last[0] = max(moto_utcnow(), last[0] + timedelta(microseconds=1))
+        return last[0]
+
+    monkeypatch.setattr(moto.s3.models, "utcnow", _strictly_increasing)
     with mock_aws():
         yield
 
