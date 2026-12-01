@@ -1,8 +1,51 @@
 # Live deployment verification
 
-Three live runs: run 3 repeats run 2 after the two bugs it found were fixed, run
-2 covers KMS manifest signing and the hash chain, and run 1 is the first
-deployment of an earlier build.
+Four live runs: run 4 checks delete-marker detection and the new
+privileged-access attributes from the command line, run 3 repeats run 2 after
+the two bugs it found were fixed, run 2 covers KMS manifest signing and the
+hash chain, and run 1 is the first deployment of an earlier build.
+
+## Run 4 (2026-12-01): delete markers and OIDC trusts, from the CLI
+
+One-off `grc-evidence collect` runs from a workstation with an SSO profile, not
+the Lambda, at revision `0a566bc`. Dates are UTC. Account IDs, bucket names and
+key IDs are left out.
+
+**Delete-marker detection (the fix for the newest-run gap), sandbox member
+account, `us-east-1`.**
+
+- A temporary bucket with versioning on and every public-access block set,
+  made for this test. Config: one S3 sink, no `kms_key_id` (SSE-S3), no
+  signing key.
+- Three runs of `--only aws.iam_privileged_access`, each exit 0 with the sink
+  ok. `verify s3://<bucket>/evidence` then printed `OK: 3 run(s) verified
+  (manifest and evidence hashes, 3 unsigned, chain links)`, exit 0.
+- The newest run's `manifest.json` was deleted with a plain `DeleteObject` (no
+  version ID), which left a delete marker.
+- `verify` again: exit 1, `TAMPERED/INCONSISTENT: <newest run>: deleted
+  (manifest.json has a delete marker in S3)`, `1 problem(s)`.
+- The bucket, every object version and the marker were then deleted.
+
+Limits: the runs were unsigned, so this shows the delete-marker check, not
+signatures. A version purged with `DeleteObjectVersion` leaves no marker and is
+not detected, as `verify` itself notes. One bucket, one deletion of the newest
+run; hidden older runs and lifecycle expiry were not exercised live.
+
+**OIDC trusts and first-party accounts, organization management account,
+`us-east-1`.**
+
+- Signed with an asymmetric `ECC_NIST_P256` KMS key made for this purpose;
+  output to a local directory, not S3.
+- The `aws.iam_privileged_access` record listed the GitHub Actions roles with
+  `arn` and `oidc_trusts`, including a deploy role pinned to one workflow file
+  on `main` (`...:ref:refs/heads/main:job_workflow_ref:OWNER/REPO/.github/workflows/ci.yml@refs/heads/main`).
+- Without `first_party_account_ids` the record was `fail`: two roles trust the
+  organization's security account without `sts:ExternalId`. With the
+  organization's accounts declared, it was `pass`, and the record listed the
+  declared accounts. Both runs passed `verify <dir> --key-id <key ARN>`.
+- Each run is in its own directory, so each is a chain of one. The wrong-key
+  check used a key ID that does not exist, which does not show that a different
+  real key is rejected.
 
 ## Run 3 (2026-11-29): the fixes to run 2's findings
 
