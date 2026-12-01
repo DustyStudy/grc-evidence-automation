@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Collection
 from fnmatch import fnmatchcase
 from typing import Any
 from urllib.parse import unquote
@@ -273,14 +274,18 @@ def _github_findings(trust: dict[str, Any]) -> dict[str, Severity]:
     return out
 
 
-def trust_findings(document: Any, account: str) -> list[tuple[str, Severity]]:
+def trust_findings(
+    document: Any, account: str, first_party: Collection[str] = ()
+) -> list[tuple[str, Severity]]:
     """(message, severity) for each risky grant in a role trust policy held by ``account``.
 
     - HIGH: an Allow whose principal is ``"*"`` (or ``{"AWS": "*"}``, or any ``NotPrincipal``)
       with no Condition, so any AWS principal can assume the role.
     - MEDIUM: an Allow for another AWS account (a principal ARN or bare account ID that is not
       ``account``) with no ``sts:ExternalId`` condition (presence only; its value and operator
-      are not evaluated).
+      are not evaluated). Accounts in ``first_party``, the operator's declaration of the
+      organization's own accounts, are not reported: ExternalId guards third-party
+      (confused-deputy) access. Nothing checks the declaration against AWS Organizations.
     - HIGH: an Allow for the GitHub Actions OIDC provider with no ``StringEquals``/``StringLike``
       condition on ``sub`` (or on another claim besides ``aud``), or whose ``StringLike`` ``sub``
       has a wildcard in the owner. MEDIUM: a wildcard in the repository name. The branch,
@@ -301,7 +306,7 @@ def trust_findings(document: Any, account: str) -> list[tuple[str, Severity]]:
                         'Trust policy lets any AWS principal ("*") assume the role, no Condition'
                     ] = Severity.HIGH
             elif other.isascii() and other.isdigit() and other != account:
-                if not _has_external_id(stmt):
+                if other not in first_party and not _has_external_id(stmt):
                     out[
                         f"Trust policy lets AWS account {other} assume the role without an "
                         "sts:ExternalId condition"

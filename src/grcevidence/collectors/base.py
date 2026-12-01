@@ -37,6 +37,9 @@ class Parameters:
     require_securityhub: bool = False
     min_certificate_days_remaining: int = 30
     max_secret_rotation_days: int = 90
+    # The organization's own AWS accounts: aws.iam_privileged_access does not ask a role trust
+    # for one of them to carry sts:ExternalId. A declaration, not checked against AWS.
+    first_party_account_ids: tuple[str, ...] = ()
     max_items_per_check: int = 500  # cap on resources examined per collector per region
 
     @classmethod
@@ -49,7 +52,7 @@ class Parameters:
         if unknown:
             raise ValueError(f"unknown parameter(s): {sorted(unknown)}; known: {sorted(known)}")
         for key, value in raw.items():
-            if key == "sensitive_ports":
+            if key in ("sensitive_ports", "first_party_account_ids"):
                 continue
             if key in ("require_securityhub", "password_require_composition"):
                 if not isinstance(value, bool):
@@ -69,6 +72,23 @@ class Parameters:
                     raise ValueError(f"parameters.sensitive_ports has an invalid port: {port!r}")
                 parsed.append(port)
             raw["sensitive_ports"] = tuple(parsed)
+        if "first_party_account_ids" in raw:
+            ids = raw["first_party_account_ids"]
+            if not isinstance(ids, list | tuple):
+                raise ValueError("parameters.first_party_account_ids must be a list of account IDs")
+            for value in ids:
+                # Strings only: YAML reads an unquoted ID as a number and drops leading zeros.
+                if not (
+                    isinstance(value, str)
+                    and len(value) == 12
+                    and value.isascii()
+                    and value.isdigit()
+                ):
+                    raise ValueError(
+                        "parameters.first_party_account_ids must hold quoted 12-digit account "
+                        f"IDs, not {value!r}"
+                    )
+            raw["first_party_account_ids"] = tuple(ids)
         return cls(**raw)
 
 

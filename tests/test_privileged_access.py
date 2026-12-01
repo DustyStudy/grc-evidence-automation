@@ -359,3 +359,74 @@ def test_oidc_record_does_not_depend_on_policy_or_listing_order(make_ctx, sessio
     second = IamPrivilegedAccess().execute(make_ctx())
     assert first.status == Status.PASS
     assert first.sha256 == second.sha256 and first.verify()
+
+
+# ------------------------------------------------- first-party account trusts
+SECURITY = "222222222222"  # another account of the same organization
+VENDOR = "999999999999"
+ANYONE = 'Trust policy lets any AWS principal ("*") assume the role, no Condition'
+
+
+def _no_external_id(account):
+    return f"Trust policy lets AWS account {account} assume the role without an sts:ExternalId condition"
+
+
+def _trust(principal, condition=None):
+    stmt = {"Effect": "Allow", "Principal": principal, "Action": "sts:AssumeRole"}
+    if condition:
+        stmt["Condition"] = condition
+    return {"Version": "2012-10-17", "Statement": [stmt]}
+
+
+# The account root narrowed to one role by aws:PrincipalArn, and named role ARNs.
+ROOT_PINNED = _trust(
+    {"AWS": f"arn:aws:iam::{SECURITY}:root"},
+    {"ArnEquals": {"aws:PrincipalArn": f"arn:aws:iam::{SECURITY}:role/scan-runner"}},
+)
+ROLE_ARNS = _trust(
+    {"AWS": [f"arn:aws:iam::{SECURITY}:role/plan", f"arn:aws:iam::{SECURITY}:role/apply"]}
+)
+
+
+@pytest.mark.parametrize("document", [ROOT_PINNED, ROLE_ARNS, _trust({"AWS": SECURITY})])
+def test_a_declared_first_party_account_needs_no_external_id(document):
+    medium = [(_no_external_id(SECURITY), Severity.MEDIUM)]
+    assert trust_findings(document, ME) == medium
+    assert trust_findings(document, ME, ()) == medium
+    assert trust_findings(document, ME, [VENDOR]) == medium
+    assert trust_findings(document, ME, [SECURITY]) == []
+
+
+def test_first_party_accounts_exempt_only_themselves_and_only_the_external_id_rule():
+    mixed = _trust({"AWS": [f"arn:aws:iam::{SECURITY}:root", f"arn:aws:iam::{VENDOR}:root"]})
+    assert trust_findings(mixed, ME, [SECURITY]) == [(_no_external_id(VENDOR), Severity.MEDIUM)]
+    anyone = _trust({"AWS": [f"arn:aws:iam::{SECURITY}:root", "*"]})
+    assert trust_findings(anyone, ME, [SECURITY]) == [(ANYONE, Severity.HIGH)]
+    github = _oidc(provider=f"arn:aws:iam::{SECURITY}:oidc-provider/{GH}")
+    assert trust_findings(github, ME, [SECURITY]) == [(NO_SUB, Severity.HIGH)]
+
+
+def test_the_record_lists_the_first_party_accounts_it_applied(make_ctx, session):
+    iam = session.client("iam")
+    for name, document in (("scan", ROOT_PINNED), ("plan", ROLE_ARNS)):
+        iam.create_role(RoleName=name, AssumeRolePolicyDocument=json.dumps(document))
+
+    ev = IamPrivilegedAccess().execute(make_ctx())
+    assert ev.status == Status.FAIL and ev.data["first_party_account_ids"] == []
+    assert sorted((f.resource, f.message, f.severity) for f in ev.findings) == [
+        (name, _no_external_id(SECURITY), Severity.MEDIUM) for name in ("plan", "scan")
+    ]
+
+    # Given unsorted and repeated; recorded sorted and once.
+    ev = IamPrivilegedAccess().execute(
+        make_ctx(first_party_account_ids=(VENDOR, SECURITY, SECURITY))
+    )
+    assert ev.status == Status.PASS and ev.findings == []
+    assert ev.data["first_party_account_ids"] == [SECURITY, VENDOR]
+    assert ev.data["role_trust_findings"] == 0 and ev.data["resources"] == []
+    assert any("not verified against AWS Organizations" in n for n in ev.data["limitations"])
+
+    iam.create_role(RoleName="vendor", AssumeRolePolicyDocument=json.dumps(_trust({"AWS": VENDOR})))
+    ev = IamPrivilegedAccess().execute(make_ctx(first_party_account_ids=(SECURITY,)))
+    assert ev.status == Status.FAIL
+    assert [(f.resource, f.message) for f in ev.findings] == [("vendor", _no_external_id(VENDOR))]

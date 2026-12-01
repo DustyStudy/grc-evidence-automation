@@ -173,6 +173,14 @@ def test_collector_names_from_disk_cannot_break_out_of_the_evidence_column():
         {"parameters": {"sensitive_ports": [70000]}},
         {"parameters": {"sensitive_ports": [True]}},
         {"parameters": {"sensitive_ports": ["x"]}},
+        {"parameters": {"first_party_account_ids": "111111111111"}},
+        {"parameters": {"first_party_account_ids": None}},
+        {"parameters": {"first_party_account_ids": [111111111111]}},  # unquoted in YAML
+        {"parameters": {"first_party_account_ids": ["11111111111"]}},
+        {"parameters": {"first_party_account_ids": ["1111111111111"]}},
+        {"parameters": {"first_party_account_ids": ["11111111111a"]}},
+        {"parameters": {"first_party_account_ids": ["\u0661" * 12]}},  # non-ASCII digits
+        {"parameters": {"first_party_account_ids": ["111111111111", True]}},
     ],
 )
 def test_wrongly_typed_config_raises_config_error_not_a_crash(raw):
@@ -186,6 +194,15 @@ def test_well_typed_config_and_string_ports_still_load():
     )
     assert cfg.parameters.sensitive_ports == (22, 3389)
     assert Parameters.from_dict(None).max_access_key_age_days == 90
+
+
+def test_first_party_account_ids_load_as_given_and_default_to_empty():
+    ids = ["111111111111", "012345678901"]
+    cfg = Config.from_dict({"parameters": {"first_party_account_ids": ids}})
+    assert cfg.parameters.first_party_account_ids == tuple(ids)
+    assert Config.from_dict({}).parameters.first_party_account_ids == ()
+    with pytest.raises(ConfigError, match="first_party_account_ids.*quoted 12-digit"):
+        Config.from_dict({"parameters": {"first_party_account_ids": [111111111111]}})
 
 
 # -------------------------------------------------------------------------- sinks
