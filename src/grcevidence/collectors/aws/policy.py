@@ -1,5 +1,6 @@
 """IAM policy-document analysis shared by the privileged-access collectors: administrator-
-equivalent grants, iam:PassRole on every role, and role trust policies."""
+equivalent grants, iam:PassRole on every role, and role trust policies (AWS principals and
+IAM OIDC providers)."""
 
 from __future__ import annotations
 
@@ -9,7 +10,7 @@ from fnmatch import fnmatchcase
 from typing import Any
 from urllib.parse import unquote
 
-from grcevidence.models import Severity
+from grcevidence.models import Severity, canonical_json
 
 # IAM actions that let a principal grant itself anything when allowed on every IAM resource.
 # A policy action (which may be a wildcard: "*", "iam:*", "iam:Attach*", "iam:Put*Policy") is
@@ -32,6 +33,8 @@ ADMIN_ACTIONS = frozenset(
 )
 CONDITIONAL_NOTE = " (grant is conditional: review the Condition)"
 _VARIABLE = re.compile(r"\$\{[^}]*\}")  # policy variables such as ${aws:username} contain ":"
+GITHUB_OIDC = "token.actions.githubusercontent.com"
+_OIDC_PROVIDER = ":oidc-provider/"  # arn:<partition>:iam::<account>:oidc-provider/<issuer>
 
 
 def parse_document(document: Any) -> dict[str, Any]:
@@ -197,6 +200,79 @@ def _has_external_id(stmt: dict[str, Any]) -> bool:
     )
 
 
+def oidc_trusts(document: Any) -> list[dict[str, Any]]:
+    """What a role trust policy asks of each IAM OIDC provider it trusts, for the record.
+
+    One entry per Allow statement and ``Federated`` OIDC provider ARN: ``provider`` (the ARN as
+    written) and ``conditions``, the statement's conditions on that provider's claims
+    (``<issuer>:aud``, ``<issuer>:sub`` ...) as ``{operator: {key: [values]}}``. Operators and
+    keys are kept as written; values are sorted, and so are the entries, so the same policy
+    always gives the same record. Other condition keys, Deny statements, SAML providers and
+    providers named by bare host (``cognito-identity.amazonaws.com``) are left out."""
+    out = []
+    for stmt in _allow_statements(document):
+        principal = stmt.get("Principal")
+        federated = principal.get("Federated", []) if isinstance(principal, dict) else []
+        condition = stmt.get("Condition")
+        operators = condition.items() if isinstance(condition, dict) else ()
+        for provider in map(str, _as_list(federated)):
+            issuer = provider.partition(_OIDC_PROVIDER)[2].lower()
+            if not issuer:
+                continue
+            conditions = {}
+            for operator, keys in operators:
+                claims = {
+                    str(key): sorted(map(str, _as_list(values)))
+                    for key, values in (keys.items() if isinstance(keys, dict) else ())
+                    if str(key).lower().startswith(issuer + ":")
+                }
+                if claims:
+                    conditions[str(operator)] = claims
+            out.append({"provider": provider, "conditions": conditions})
+    return sorted(out, key=canonical_json)
+
+
+def _github_findings(trust: dict[str, Any]) -> dict[str, Severity]:
+    """Findings for one :func:`oidc_trusts` entry whose provider is GitHub Actions."""
+    out: dict[str, Severity] = {}
+    # (operator, claim, value) of each StringEquals/StringLike condition; negated operators and
+    # Null do not limit who can assume the role.
+    limits = [
+        (operator.lower(), key.lower().rpartition(":")[2], value)
+        for operator, claims in trust["conditions"].items()
+        if "not" not in operator.lower() and "string" in operator.lower()
+        for key, values in claims.items()
+        for value in values
+    ]
+    # A condition on another claim (repository, job_workflow_ref ...) is recorded, not judged.
+    if all(claim == "aud" for _, claim, _ in limits):
+        out[
+            "GitHub OIDC trust has no sub condition: a workflow in any GitHub repository can "
+            "assume the role"
+        ] = Severity.HIGH
+    for operator, claim, value in limits:
+        if claim != "sub" or "like" not in operator:
+            continue  # "*" and "?" are literal outside the *Like operators
+        # Default subject: repo:<owner>/<repository>:<ref, environment ...>. A customised
+        # subject that does not start with "repo:" is judged only when it opens with a wildcard.
+        if value.startswith("repo:"):
+            owner, _, repository = value[5:].split(":")[0].partition("/")
+        else:
+            owner, repository = value[:1], ""
+        # The value itself is in the record (oidc_trusts), not in the message.
+        if "*" in owner or "?" in owner:
+            out[
+                "GitHub OIDC trust has a StringLike sub with a wildcard in the owner: "
+                "repositories of other GitHub owners can assume the role"
+            ] = Severity.HIGH
+        elif "*" in repository or "?" in repository:
+            out[
+                "GitHub OIDC trust has a StringLike sub with a wildcard in the repository name: "
+                "other repositories of the owner can assume the role"
+            ] = Severity.MEDIUM
+    return out
+
+
 def trust_findings(document: Any, account: str) -> list[tuple[str, Severity]]:
     """(message, severity) for each risky grant in a role trust policy held by ``account``.
 
@@ -205,7 +281,11 @@ def trust_findings(document: Any, account: str) -> list[tuple[str, Severity]]:
     - MEDIUM: an Allow for another AWS account (a principal ARN or bare account ID that is not
       ``account``) with no ``sts:ExternalId`` condition (presence only; its value and operator
       are not evaluated).
-    Deny statements and service/federated principals are ignored.
+    - HIGH: an Allow for the GitHub Actions OIDC provider with no ``StringEquals``/``StringLike``
+      condition on ``sub`` (or on another claim besides ``aud``), or whose ``StringLike`` ``sub``
+      has a wildcard in the owner. MEDIUM: a wildcard in the repository name. The branch,
+      environment and workflow parts of ``sub`` and the ``aud`` value are not judged.
+    Deny statements, service principals and other federated principals are ignored.
     """
     out: dict[str, Severity] = {}
     for stmt in _allow_statements(document):
@@ -226,4 +306,8 @@ def trust_findings(document: Any, account: str) -> list[tuple[str, Severity]]:
                         f"Trust policy lets AWS account {other} assume the role without an "
                         "sts:ExternalId condition"
                     ] = Severity.MEDIUM
+    for trust in oidc_trusts(document):
+        # An enterprise issuer is token.actions.githubusercontent.com/<enterprise>.
+        if trust["provider"].partition(_OIDC_PROVIDER)[2].lower().split("/")[0] == GITHUB_OIDC:
+            out.update(_github_findings(trust))
     return list(out.items())
