@@ -1,9 +1,92 @@
 # Live deployment verification
 
-Four live runs: run 4 checks delete-marker detection and the new
-privileged-access attributes from the command line, run 3 repeats run 2 after
+Five live runs: run 5 deploys the Lambda stack with Object Lock, a second
+account and the real schedule for two days, run 4 checks delete-marker
+detection and the new privileged-access attributes from the command line, run 3 repeats run 2 after
 the two bugs it found were fixed, run 2 covers KMS manifest signing and the
 hash chain, and run 1 is the first deployment of an earlier build.
+
+## Run 5 (2026-11-29 to 2026-12-02): the Lambda stack with Object Lock, the schedule and two accounts
+
+The module deployed from a throwaway root module, with the Lambda left on its
+default daily schedule for two days. Dates are UTC. Account and key IDs are
+masked. Every step, with its expected and actual result, is in
+[`proof/object-lock-schedule-run.json`](proof/object-lock-schedule-run.json).
+
+- **Revision:** `2e898300861f8b63de585e119c9e539b36857dc8` (PR 62), with
+  `deploy/terraform` and `src` unmodified. The deployed zip was built from it
+  and matched the function's `CodeSha256`. Local `verify` used the locked
+  boto3 and botocore 1.43.98.
+- **Environment:** a sandbox member account and a second member account of the
+  same organization, commercial partition, `us-east-1`, AWS provider 6.74.0,
+  Lambda `python3.12`. `enable_signing = true`, `use_fips_endpoint` at its
+  default, `object_lock_days = 1`, `object_lock_mode = "COMPLIANCE"`,
+  `reserved_concurrent_executions = -1`, schedule `cron(0 6 * * ? *)` (the
+  default). The second account ran `reader_role` with an ExternalId. An auditor
+  role with no identity policy was listed in `auditor_principal_arns`.
+- **Deployment:** 36 resources: the module, `reader_role`, the auditor role and
+  a probe Lambda that runs as the collector's own role.
+- **Result:** 127 steps, 1 failed (the missed-run alarm, below), 3 confirmed a
+  documented limit, the rest passed. The alarm was then changed in place to
+  the fixed definition from PR 68 (`abf7f8b`, `deploy/terraform` only) and
+  passed; those steps are marked in the JSON.
+
+### What ran and what it showed
+
+| Check | Result | Where |
+|---|---|---|
+| Three manual runs and two scheduled runs (2026-11-30 and 2026-12-01 at 06:00) | each signed, 0 error records, both accounts in the manifest, 22 records from the second account per run | Real Lambda, S3, KMS, STS |
+| The scheduled runs were started by the rule | EventBridge `Invocations` 1 in each 06:00 hour, 0 `FailedInvocations`; Lambda `Invocations` 5 = 3 manual + 2 by the rule | Real CloudWatch metrics |
+| Pinned `verify s3://.../evidence --key-id <signing key>` after the last run | `OK: 5 run(s) verified (..., 5 signature(s), chain links)`; the first run's 45 objects kept their ETags | Real S3 and KMS |
+| Plain `DeleteObject` on every object of the newest run, on a copy of three runs | succeeds despite COMPLIANCE retention (a delete marker); `verify` exits 1 and names the run; the locked versions are still there; removing the markers makes `verify` pass again. The same for the middle run | Real S3 and KMS |
+| Delete a locked version, or shorten its retention (to COMPLIANCE or GOVERNANCE), as the account administrator, with and without `BypassGovernanceRetention` | `AccessDenied`, the message names Object Lock; retention unchanged | Real S3 |
+| Overwrite a locked key | allowed: adds a version; the locked original stays readable | Real S3 |
+| 20 calls the collector role must not make, made as that role from the probe Lambda (delete, retention, bucket policy and logging, writes outside `evidence/`, reading records, key deletion, key policy, `RAW` signing, API keys, secrets, parameters, other roles, Organizations, IAM) | all denied | Real calls as the function role |
+| Positive controls as the same role (`kms:Sign` over a digest, list and read under `evidence/`) | allowed | Real calls as the function role |
+| CloudTrail for the probe window | the management-plane calls appear for 12 operations, denials included | Real CloudTrail |
+| Assume the reader role with a wrong or missing ExternalId, as the collector role | denied | Real STS |
+| Assume the reader role as an administrator of the collector's account, with the right ExternalId | denied | Real STS |
+| The reader session: create a VPC or key pair (`DryRun`), read its own role, list API keys | denied; listing buckets and a `DryRun` read allowed | Real calls in the second account |
+| The auditor role, through the module's grants only | pinned `verify` passes with the delete-marker check; writing, deleting, signing and listing versions outside `evidence/` denied | Real S3 and KMS |
+| Errors alarm | `OK` throughout | Real CloudWatch |
+| Missed-run alarm, as released (one 1-day period, missing data breaching) | **failed:** still `OK` 38.8 hours after the last run, with the schedule disabled | Real CloudWatch |
+| Missed-run alarm from PR 68 (hourly, `FILL(m1, 0)`, 25 of 25), applied in place | `ALARM` at 2026-12-02 21:01; a dry-run invoke (nothing written) at 21:03; `OK` at 22:01 | Real CloudWatch, Lambda |
+
+**Why the released alarm stayed `OK`.** CloudWatch fetches more datapoints than
+`EvaluationPeriods` (the evaluation range). If it finds enough real ones, it
+evaluates those and ignores `treat_missing_data`, so the previous day's
+invocation kept a 1-day alarm `OK`. See "How alarm state is evaluated when data
+is missing" in the CloudWatch user guide. PR 68 replaces it.
+
+The harness itself had a bug: its first check of the scheduled run compared
+CloudWatch hours in local time with run times in UTC and reported a failure.
+After the fix the same check passed; the JSON records the fixed run only.
+
+### SSO token refresh over `oidc-fips`
+
+From a workstation, with the tool's FIPS session and an SSO profile whose
+access token was near expiry: `CreateToken` went to
+`oidc-fips.us-east-2.api.aws` (HTTP 200), then `GetRoleCredentials` to the
+standard portal host and `GetCallerIdentity` to `sts-fips.us-east-1` (both 200).
+botocore 1.43.98, 2026-11-30 00:25.
+
+### What run 5 does not show
+
+The wipe-every-run case (every run hidden, then a new chain) is tested with moto
+only. S3 object-level calls are CloudTrail data events and were not checked in
+CloudTrail. The reader session's calls were not checked in the second account's
+trail. GCP, GovCloud, the HTTP sink, `aws login` (documented as unsupported) and
+the v0.2.0 release zip were not exercised. PRs 64 to 66, merged after this
+revision, were not run here.
+
+### Run 5 teardown
+
+On 2026-12-02, after the last object's 1-day retention had passed: both buckets
+were emptied (every version and delete marker), the two `prevent_destroy` keys
+were removed from state with `terraform state rm`, the remaining 34 resources
+were destroyed from a saved destroy plan, and deletion of the two keys was
+scheduled with a 7-day window. Afterwards neither account had a function,
+bucket, role, rule, alarm, log group or key alias of the stack.
 
 ## Run 4 (2026-12-01): delete markers and OIDC trusts, from the CLI
 

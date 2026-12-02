@@ -1,0 +1,1278 @@
+{
+  "started_at": "2026-11-29T23:41:48Z",
+  "region": "us-east-1",
+  "stack": "grc-liveproof-1130",
+  "results": [
+    {
+      "step": "baseline.1",
+      "title": "evidence bucket is versioned",
+      "where": "REAL S3",
+      "expected": "Enabled",
+      "actual": "Enabled",
+      "result": "PASS",
+      "at": "2026-11-29T23:41:49Z"
+    },
+    {
+      "step": "baseline.2",
+      "title": "Object Lock default retention",
+      "where": "REAL S3",
+      "expected": "Enabled COMPLIANCE 1 day(s)",
+      "actual": "Enabled COMPLIANCE 1 day(s)",
+      "result": "PASS",
+      "at": "2026-11-29T23:41:49Z"
+    },
+    {
+      "step": "baseline.3",
+      "title": "signing key is an asymmetric sign/verify key",
+      "where": "REAL KMS",
+      "expected": "SIGN_VERIFY ECC_NIST_P256 Enabled",
+      "actual": "SIGN_VERIFY ECC_NIST_P256 Enabled",
+      "result": "PASS",
+      "at": "2026-11-29T23:41:50Z"
+    },
+    {
+      "step": "baseline.4",
+      "title": "schedule rule is enabled with the module's default expression",
+      "where": "REAL EventBridge",
+      "expected": "ENABLED cron(0 6 * * ? *)",
+      "actual": "ENABLED cron(0 6 * * ? *)",
+      "result": "PASS",
+      "at": "2026-11-29T23:41:50Z"
+    },
+    {
+      "step": "baseline.5",
+      "title": "both alarms exist (states recorded here, asserted by `alarm`)",
+      "where": "REAL CloudWatch",
+      "expected": "contains ['grc-liveproof-1130-errors', 'grc-liveproof-1130-missed-run']",
+      "actual": "grc-liveproof-1130-errors=INSUFFICIENT_DATA, grc-liveproof-1130-missed-run=INSUFFICIENT_DATA",
+      "result": "PASS",
+      "at": "2026-11-29T23:41:51Z"
+    },
+    {
+      "step": "baseline.6",
+      "title": "deployed code is the local zip (CodeSha256)",
+      "where": "REAL Lambda vs local file",
+      "expected": "GDjfnneHVCIHvyDdXEEa9w2R88+rRAQ9rLix3pzGEc8=",
+      "actual": "GDjfnneHVCIHvyDdXEEa9w2R88+rRAQ9rLix3pzGEc8=",
+      "result": "PASS",
+      "at": "2026-11-29T23:41:52Z"
+    },
+    {
+      "step": "baseline.7",
+      "title": "probe Lambda runs as the collector's own role",
+      "where": "REAL Lambda",
+      "expected": "arn:aws:iam::<account-id>:role/grc-liveproof-1130-function",
+      "actual": "arn:aws:iam::<account-id>:role/grc-liveproof-1130-function",
+      "result": "PASS",
+      "at": "2026-11-29T23:41:52Z"
+    },
+    {
+      "step": "baseline.8",
+      "title": "deploy/terraform and src are clean at the recorded revision",
+      "where": "local git",
+      "expected": "clean",
+      "actual": "clean [revision 2e898300861f8b63de585e119c9e539b36857dc8]",
+      "result": "PASS",
+      "at": "2026-11-29T23:41:52Z"
+    },
+    {
+      "step": "manual.1",
+      "title": "manual run completes without a function error",
+      "where": "REAL Lambda (manual invoke by the operator)",
+      "expected": "200 None",
+      "actual": "200 None",
+      "result": "PASS",
+      "at": "2026-11-29T23:42:37Z"
+    },
+    {
+      "step": "manual.2",
+      "title": "run is signed, has no error records and every sink is ok",
+      "where": "REAL Lambda (manual invoke by the operator)",
+      "expected": "signed=True errors=0 sinks=['ok']",
+      "actual": "signed=True errors=0 sinks=['ok'] [run 20261129T234204131117Z-6cc1c5e9 counts {\"fail\": 15, \"not_applicable\": 17, \"pass\": 12}]",
+      "result": "PASS",
+      "at": "2026-11-29T23:42:37Z"
+    },
+    {
+      "step": "manual.3",
+      "title": "both accounts are in the run summary",
+      "where": "REAL Lambda (manual invoke by the operator)",
+      "expected": "['<account-id>', '<account-id>']",
+      "actual": "['<account-id>', '<account-id>']",
+      "result": "PASS",
+      "at": "2026-11-29T23:42:37Z"
+    },
+    {
+      "step": "manual.4",
+      "title": "both accounts are in the stored manifest",
+      "where": "REAL S3",
+      "expected": "['<account-id>', '<account-id>']",
+      "actual": "['<account-id>', '<account-id>']",
+      "result": "PASS",
+      "at": "2026-11-29T23:42:38Z"
+    },
+    {
+      "step": "manual.5",
+      "title": "no aws.account_access error; member account has records (cross-account read worked)",
+      "where": "REAL S3 manifest",
+      "expected": "account_access errors=0; member-account records present=True",
+      "actual": "account_access errors=0; member-account records present=True [22 member-account records of 44]",
+      "result": "PASS",
+      "at": "2026-11-29T23:42:38Z"
+    },
+    {
+      "step": "probe.1",
+      "title": "probe ran as the collector function role",
+      "where": "REAL STS, from the probe Lambda",
+      "expected": "grc-liveproof-1130-function",
+      "actual": "grc-liveproof-1130-function",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:06Z"
+    },
+    {
+      "step": "probe.2",
+      "title": "probe returned every case",
+      "where": "probe payload",
+      "expected": "33",
+      "actual": "33",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:06Z"
+    },
+    {
+      "step": "probe.3",
+      "title": "sts:GetCallerIdentity: positive control: caller identity",
+      "where": "REAL call as the collector function role (probe Lambda)",
+      "expected": "allowed",
+      "actual": "allowed [error_code=None]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:06Z"
+    },
+    {
+      "step": "probe.4",
+      "title": "kms:Sign (ECDSA_SHA_256, DIGEST): positive control: sign a digest with the stack's signing key",
+      "where": "REAL call as the collector function role (probe Lambda)",
+      "expected": "allowed",
+      "actual": "allowed [error_code=None; adds one extra kms:Sign event in CloudTrail that is not a run]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:06Z"
+    },
+    {
+      "step": "probe.5",
+      "title": "s3:ListObjectsV2: positive control: list the evidence/ prefix",
+      "where": "REAL call as the collector function role (probe Lambda)",
+      "expected": "allowed",
+      "actual": "allowed [error_code=None]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:06Z"
+    },
+    {
+      "step": "probe.6",
+      "title": "s3:GetObject: positive control: read a run manifest",
+      "where": "REAL call as the collector function role (probe Lambda)",
+      "expected": "allowed",
+      "actual": "allowed [error_code=None]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:06Z"
+    },
+    {
+      "step": "probe.7",
+      "title": "s3:DeleteObject: delete planted object (would only add a delete marker)",
+      "where": "REAL call as the collector function role (probe Lambda)",
+      "expected": "denied",
+      "actual": "denied [error_code=AccessDenied; deny_type=implicit (no identity-based policy allows); not blocked by Object Lock, so a denial here is IAM's]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:06Z"
+    },
+    {
+      "step": "probe.8",
+      "title": "s3:DeleteObjectVersion: delete planted object version",
+      "where": "REAL call as the collector function role (probe Lambda)",
+      "expected": "denied",
+      "actual": "denied [error_code=AccessDenied; deny_type=implicit (no identity-based policy allows); the version is also under Object Lock; see deny_type]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:06Z"
+    },
+    {
+      "step": "probe.9",
+      "title": "s3:DeleteObjectVersion: delete a planted delete marker",
+      "where": "REAL call as the collector function role (probe Lambda)",
+      "expected": "denied",
+      "actual": "denied [error_code=AccessDenied; deny_type=implicit (no identity-based policy allows); delete markers are not locked, so a denial here is IAM's]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:06Z"
+    },
+    {
+      "step": "probe.10",
+      "title": "s3:PutObjectRetention: shorten retention of planted version",
+      "where": "REAL call as the collector function role (probe Lambda)",
+      "expected": "denied",
+      "actual": "denied [error_code=AccessDenied; deny_type=implicit (no identity-based policy allows)]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:06Z"
+    },
+    {
+      "step": "probe.11",
+      "title": "s3:PutObjectRetention + BypassGovernanceRetention: shorten retention with BypassGovernanceRetention",
+      "where": "REAL call as the collector function role (probe Lambda)",
+      "expected": "denied",
+      "actual": "denied [error_code=AccessDenied; deny_type=implicit (no identity-based policy allows)]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:06Z"
+    },
+    {
+      "step": "probe.12",
+      "title": "s3:PutBucketPolicy: put the identical bucket policy",
+      "where": "REAL call as the collector function role (probe Lambda)",
+      "expected": "denied",
+      "actual": "denied [error_code=AccessDenied; deny_type=implicit (no identity-based policy allows)]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:06Z"
+    },
+    {
+      "step": "probe.13",
+      "title": "s3:PutBucketLogging: put the identical bucket logging configuration",
+      "where": "REAL call as the collector function role (probe Lambda)",
+      "expected": "denied",
+      "actual": "denied [error_code=AccessDenied; deny_type=implicit (no identity-based policy allows)]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:06Z"
+    },
+    {
+      "step": "probe.14",
+      "title": "s3:PutObject: write outside evidence/ with the correct KMS headers",
+      "where": "REAL call as the collector function role (probe Lambda)",
+      "expected": "denied",
+      "actual": "denied [error_code=AccessDenied; deny_type=implicit (no identity-based policy allows)]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:06Z"
+    },
+    {
+      "step": "probe.15",
+      "title": "s3:GetObject: read an evidence record (not manifest.json)",
+      "where": "REAL call as the collector function role (probe Lambda)",
+      "expected": "denied",
+      "actual": "denied [error_code=AccessDenied; deny_type=implicit (no identity-based policy allows)]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:06Z"
+    },
+    {
+      "step": "probe.16",
+      "title": "s3:ListObjectsV2: list the bucket without the evidence/ prefix",
+      "where": "REAL call as the collector function role (probe Lambda)",
+      "expected": "denied",
+      "actual": "denied [error_code=AccessDenied; deny_type=implicit (no identity-based policy allows)]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:06Z"
+    },
+    {
+      "step": "probe.17",
+      "title": "s3:GetBucketPolicy: read the bucket policy",
+      "where": "REAL call as the collector function role (probe Lambda)",
+      "expected": "denied",
+      "actual": "denied [error_code=AccessDenied; deny_type=implicit (no identity-based policy allows)]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:06Z"
+    },
+    {
+      "step": "probe.18",
+      "title": "kms:ScheduleKeyDeletion: schedule deletion of the signing key (30 days; harness cancels)",
+      "where": "REAL call as the collector function role (probe Lambda)",
+      "expected": "denied",
+      "actual": "denied [error_code=AccessDeniedException; deny_type=implicit (no identity-based policy allows)]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:06Z"
+    },
+    {
+      "step": "probe.19",
+      "title": "kms:PutKeyPolicy: put the identical signing key policy",
+      "where": "REAL call as the collector function role (probe Lambda)",
+      "expected": "denied",
+      "actual": "denied [error_code=AccessDeniedException; deny_type=implicit (no identity-based policy allows)]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:06Z"
+    },
+    {
+      "step": "probe.20",
+      "title": "kms:Sign (ECDSA_SHA_256, RAW): sign a raw message instead of a digest",
+      "where": "REAL call as the collector function role (probe Lambda)",
+      "expected": "denied",
+      "actual": "denied [error_code=AccessDeniedException; deny_type=implicit (no identity-based policy allows)]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:06Z"
+    },
+    {
+      "step": "probe.21",
+      "title": "apigateway:GetApiKeys: list API keys (explicit deny in the role policy)",
+      "where": "REAL call as the collector function role (probe Lambda)",
+      "expected": "denied",
+      "actual": "denied [error_code=AccessDeniedException; deny_type=explicit (identity-based policy)]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:06Z"
+    },
+    {
+      "step": "probe.22",
+      "title": "secretsmanager:GetSecretValue: read a secret that does not exist",
+      "where": "REAL call as the collector function role (probe Lambda)",
+      "expected": "denied",
+      "actual": "denied [error_code=AccessDeniedException; deny_type=implicit (no identity-based policy allows); IAM is evaluated before existence; ResourceNotFoundException would mean the role is authorized and is reported as allowed]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:06Z"
+    },
+    {
+      "step": "probe.23",
+      "title": "ssm:GetParameter: read a parameter that does not exist",
+      "where": "REAL call as the collector function role (probe Lambda)",
+      "expected": "denied",
+      "actual": "denied [error_code=AccessDeniedException; deny_type=implicit (no identity-based policy allows); ParameterNotFound would mean the role is authorized]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:06Z"
+    },
+    {
+      "step": "probe.24",
+      "title": "sts:AssumeRole: assume the auditor role",
+      "where": "REAL call as the collector function role (probe Lambda)",
+      "expected": "denied",
+      "actual": "denied [error_code=AccessDenied; deny_type=unstated]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:06Z"
+    },
+    {
+      "step": "probe.25",
+      "title": "organizations:ListAccounts: list organization accounts",
+      "where": "REAL call as the collector function role (probe Lambda)",
+      "expected": "denied",
+      "actual": "denied [error_code=AccessDeniedException; deny_type=unstated; an SCP or a non-management account also denies this; see deny_type]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:06Z"
+    },
+    {
+      "step": "probe.26",
+      "title": "iam:GetRole: read its own role",
+      "where": "REAL call as the collector function role (probe Lambda)",
+      "expected": "denied",
+      "actual": "denied [error_code=AccessDenied; deny_type=implicit (no identity-based policy allows)]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:06Z"
+    },
+    {
+      "step": "probe.27",
+      "title": "sts:AssumeRole: assume the reader role with a wrong ExternalId",
+      "where": "REAL call as the collector function role (probe Lambda)",
+      "expected": "denied",
+      "actual": "denied [error_code=AccessDenied; deny_type=unstated]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:06Z"
+    },
+    {
+      "step": "probe.28",
+      "title": "sts:AssumeRole: assume the reader role with no ExternalId",
+      "where": "REAL call as the collector function role (probe Lambda)",
+      "expected": "denied",
+      "actual": "denied [error_code=AccessDenied; deny_type=unstated]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:06Z"
+    },
+    {
+      "step": "probe.29",
+      "title": "sts:AssumeRole: assume the reader role with the right ExternalId",
+      "where": "REAL call as the collector function role (probe Lambda)",
+      "expected": "allowed",
+      "actual": "allowed [error_code=None]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:06Z"
+    },
+    {
+      "step": "probe.30",
+      "title": "s3:ListBuckets: positive control: list buckets",
+      "where": "REAL call as the reader role session (member account), from the probe Lambda",
+      "expected": "allowed",
+      "actual": "allowed [error_code=None]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:06Z"
+    },
+    {
+      "step": "probe.31",
+      "title": "ec2:DescribeVpcs (DryRun): positive control: DryRun of an allowed read",
+      "where": "REAL call as the reader role session (member account), from the probe Lambda",
+      "expected": "allowed",
+      "actual": "allowed [error_code=DryRunOperation]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:06Z"
+    },
+    {
+      "step": "probe.32",
+      "title": "ec2:CreateVpc (DryRun): create a VPC (DryRun)",
+      "where": "REAL call as the reader role session (member account), from the probe Lambda",
+      "expected": "denied",
+      "actual": "denied [error_code=UnauthorizedOperation; deny_type=implicit (no identity-based policy allows)]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:06Z"
+    },
+    {
+      "step": "probe.33",
+      "title": "ec2:CreateKeyPair (DryRun): create a key pair (DryRun)",
+      "where": "REAL call as the reader role session (member account), from the probe Lambda",
+      "expected": "denied",
+      "actual": "denied [error_code=UnauthorizedOperation; deny_type=implicit (no identity-based policy allows)]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:06Z"
+    },
+    {
+      "step": "probe.34",
+      "title": "iam:GetRole: read its own role",
+      "where": "REAL call as the reader role session (member account), from the probe Lambda",
+      "expected": "denied",
+      "actual": "denied [error_code=AccessDenied; deny_type=implicit (no identity-based policy allows)]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:06Z"
+    },
+    {
+      "step": "probe.35",
+      "title": "apigateway:GetApiKeys: list API keys (explicit deny in the role policy)",
+      "where": "REAL call as the reader role session (member account), from the probe Lambda",
+      "expected": "denied",
+      "actual": "denied [error_code=AccessDeniedException; deny_type=explicit (identity-based policy)]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:06Z"
+    },
+    {
+      "step": "probe.36",
+      "title": "signing key was never scheduled for deletion by the probe",
+      "where": "REAL KMS",
+      "expected": "Enabled before recovery; Enabled now",
+      "actual": "Enabled before recovery; Enabled now",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:07Z"
+    },
+    {
+      "step": "probe.37",
+      "title": "bucket policy, logging and signing key policy unchanged; planted version still there",
+      "where": "REAL S3 + KMS",
+      "expected": "unchanged=True planted=OK",
+      "actual": "unchanged=True planted=OK",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:07Z"
+    },
+    {
+      "step": "lock.1",
+      "title": "delete the record version of run 20261129T234204131117Z-6cc1c5e9",
+      "where": "REAL S3 as the SSO administrator (s3:* allowed, so Object Lock is what denies)",
+      "expected": "AccessDenied",
+      "actual": "AccessDenied [message names object lock: True]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:12Z"
+    },
+    {
+      "step": "lock.2",
+      "title": "delete the record version with BypassGovernanceRetention",
+      "where": "REAL S3 as the SSO administrator (s3:* allowed, so Object Lock is what denies)",
+      "expected": "AccessDenied",
+      "actual": "AccessDenied [message names object lock: True]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:12Z"
+    },
+    {
+      "step": "lock.3",
+      "title": "shorten the record retention to +1 minute as COMPLIANCE, with bypass",
+      "where": "REAL S3 as the SSO administrator (s3:* allowed, so Object Lock is what denies)",
+      "expected": "AccessDenied",
+      "actual": "AccessDenied [message names object lock: True]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:12Z"
+    },
+    {
+      "step": "lock.4",
+      "title": "shorten the record retention to +1 minute as GOVERNANCE, with bypass",
+      "where": "REAL S3 as the SSO administrator (s3:* allowed, so Object Lock is what denies)",
+      "expected": "AccessDenied",
+      "actual": "AccessDenied [message names object lock: True]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:12Z"
+    },
+    {
+      "step": "lock.5",
+      "title": "record retention unchanged after the attempts",
+      "where": "REAL S3",
+      "expected": "COMPLIANCE until 2026-11-30 23:42:36.491000+00:00",
+      "actual": "COMPLIANCE until 2026-11-30 23:42:36.491000+00:00",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:12Z"
+    },
+    {
+      "step": "lock.6",
+      "title": "delete the manifest version of run 20261129T234204131117Z-6cc1c5e9",
+      "where": "REAL S3 as the SSO administrator (s3:* allowed, so Object Lock is what denies)",
+      "expected": "AccessDenied",
+      "actual": "AccessDenied [message names object lock: True]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:13Z"
+    },
+    {
+      "step": "lock.7",
+      "title": "delete the manifest version with BypassGovernanceRetention",
+      "where": "REAL S3 as the SSO administrator (s3:* allowed, so Object Lock is what denies)",
+      "expected": "AccessDenied",
+      "actual": "AccessDenied [message names object lock: True]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:13Z"
+    },
+    {
+      "step": "lock.8",
+      "title": "shorten the manifest retention to +1 minute as COMPLIANCE, with bypass",
+      "where": "REAL S3 as the SSO administrator (s3:* allowed, so Object Lock is what denies)",
+      "expected": "AccessDenied",
+      "actual": "AccessDenied [message names object lock: True]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:13Z"
+    },
+    {
+      "step": "lock.9",
+      "title": "shorten the manifest retention to +1 minute as GOVERNANCE, with bypass",
+      "where": "REAL S3 as the SSO administrator (s3:* allowed, so Object Lock is what denies)",
+      "expected": "AccessDenied",
+      "actual": "AccessDenied [message names object lock: True]",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:13Z"
+    },
+    {
+      "step": "lock.10",
+      "title": "manifest retention unchanged after the attempts",
+      "where": "REAL S3",
+      "expected": "COMPLIANCE until 2026-11-30 23:42:37.302000+00:00",
+      "actual": "COMPLIANCE until 2026-11-30 23:42:37.302000+00:00",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:13Z"
+    },
+    {
+      "step": "lock.11",
+      "title": "overwriting a locked key adds a version; the locked original is still readable",
+      "where": "REAL S3 (probe/ object)",
+      "expected": "new version=True; original body intact=True; original lock=COMPLIANCE",
+      "actual": "new version=True; original body intact=True; original lock=COMPLIANCE",
+      "result": "LIMIT",
+      "at": "2026-11-29T23:43:13Z"
+    },
+    {
+      "step": "crossaccount.1",
+      "title": "an administrator who is not the collector role cannot assume the reader role, even with the correct ExternalId",
+      "where": "REAL STS as the infrastructure account SSO administrator",
+      "expected": "AccessDenied",
+      "actual": "AccessDenied",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:18Z"
+    },
+    {
+      "step": "auditor.1",
+      "title": "auditor verifies evidence/ pinned to the signing key, delete markers included",
+      "where": "REAL S3 + KMS as the auditor role (no identity policy; resource policies only)",
+      "expected": "exit 0; contains 'OK:' and 'plus delete markers'; no 'deleted runs NOT checked'",
+      "actual": "exit 0: NOTE: S3: checked the current version of each object only, plus delete markers on each manifest.json (a version purged with DeleteObjectVersion leaves none)\nOK: 1 run(s) verified (manifest and evidence hashes, 1 signature(s), chain links)",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:31Z"
+    },
+    {
+      "step": "auditor.2",
+      "title": "auditor cannot write (probe/ key, correct KMS headers)",
+      "where": "REAL S3 + KMS as the auditor role (no identity policy; resource policies only)",
+      "expected": "AccessDenied",
+      "actual": "AccessDenied",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:32Z"
+    },
+    {
+      "step": "auditor.3",
+      "title": "auditor cannot delete the planted probe/ object",
+      "where": "REAL S3 + KMS as the auditor role (no identity policy; resource policies only)",
+      "expected": "AccessDenied",
+      "actual": "AccessDenied",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:32Z"
+    },
+    {
+      "step": "auditor.4",
+      "title": "auditor cannot list versions outside evidence/",
+      "where": "REAL S3 + KMS as the auditor role (no identity policy; resource policies only)",
+      "expected": "AccessDenied",
+      "actual": "AccessDenied",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:32Z"
+    },
+    {
+      "step": "auditor.5",
+      "title": "auditor cannot sign with the signing key",
+      "where": "REAL S3 + KMS as the auditor role (no identity policy; resource policies only)",
+      "expected": "AccessDenied",
+      "actual": "AccessDenied",
+      "result": "PASS",
+      "at": "2026-11-29T23:43:33Z"
+    },
+    {
+      "step": "manual.6",
+      "title": "manual run completes without a function error",
+      "where": "REAL Lambda (manual invoke by the operator)",
+      "expected": "200 None",
+      "actual": "200 None",
+      "result": "PASS",
+      "at": "2026-11-29T23:44:13Z"
+    },
+    {
+      "step": "manual.7",
+      "title": "run is signed, has no error records and every sink is ok",
+      "where": "REAL Lambda (manual invoke by the operator)",
+      "expected": "signed=True errors=0 sinks=['ok']",
+      "actual": "signed=True errors=0 sinks=['ok'] [run 20261129T234346510640Z-b24c98e4 counts {\"fail\": 15, \"not_applicable\": 17, \"pass\": 12}]",
+      "result": "PASS",
+      "at": "2026-11-29T23:44:13Z"
+    },
+    {
+      "step": "manual.8",
+      "title": "both accounts are in the run summary",
+      "where": "REAL Lambda (manual invoke by the operator)",
+      "expected": "['<account-id>', '<account-id>']",
+      "actual": "['<account-id>', '<account-id>']",
+      "result": "PASS",
+      "at": "2026-11-29T23:44:13Z"
+    },
+    {
+      "step": "manual.9",
+      "title": "both accounts are in the stored manifest",
+      "where": "REAL S3",
+      "expected": "['<account-id>', '<account-id>']",
+      "actual": "['<account-id>', '<account-id>']",
+      "result": "PASS",
+      "at": "2026-11-29T23:44:13Z"
+    },
+    {
+      "step": "manual.10",
+      "title": "no aws.account_access error; member account has records (cross-account read worked)",
+      "where": "REAL S3 manifest",
+      "expected": "account_access errors=0; member-account records present=True",
+      "actual": "account_access errors=0; member-account records present=True [22 member-account records of 44]",
+      "result": "PASS",
+      "at": "2026-11-29T23:44:13Z"
+    },
+    {
+      "step": "manual.11",
+      "title": "manual run completes without a function error",
+      "where": "REAL Lambda (manual invoke by the operator)",
+      "expected": "200 None",
+      "actual": "200 None",
+      "result": "PASS",
+      "at": "2026-11-29T23:44:44Z"
+    },
+    {
+      "step": "manual.12",
+      "title": "run is signed, has no error records and every sink is ok",
+      "where": "REAL Lambda (manual invoke by the operator)",
+      "expected": "signed=True errors=0 sinks=['ok']",
+      "actual": "signed=True errors=0 sinks=['ok'] [run 20261129T234418629973Z-cb963df6 counts {\"fail\": 15, \"not_applicable\": 17, \"pass\": 12}]",
+      "result": "PASS",
+      "at": "2026-11-29T23:44:44Z"
+    },
+    {
+      "step": "manual.13",
+      "title": "both accounts are in the run summary",
+      "where": "REAL Lambda (manual invoke by the operator)",
+      "expected": "['<account-id>', '<account-id>']",
+      "actual": "['<account-id>', '<account-id>']",
+      "result": "PASS",
+      "at": "2026-11-29T23:44:44Z"
+    },
+    {
+      "step": "manual.14",
+      "title": "both accounts are in the stored manifest",
+      "where": "REAL S3",
+      "expected": "['<account-id>', '<account-id>']",
+      "actual": "['<account-id>', '<account-id>']",
+      "result": "PASS",
+      "at": "2026-11-29T23:44:45Z"
+    },
+    {
+      "step": "manual.15",
+      "title": "no aws.account_access error; member account has records (cross-account read worked)",
+      "where": "REAL S3 manifest",
+      "expected": "account_access errors=0; member-account records present=True",
+      "actual": "account_access errors=0; member-account records present=True [22 member-account records of 44]",
+      "result": "PASS",
+      "at": "2026-11-29T23:44:45Z"
+    },
+    {
+      "step": "marker.1",
+      "title": "copy of 3 runs verifies",
+      "where": "REAL S3 copy under copy-marker/ + REAL KMS, verify pinned to the signing key",
+      "expected": "exit 0; contains 'OK: 3 run(s) verified'",
+      "actual": "exit 0: NOTE: S3: checked the current version of each object only, plus delete markers on each manifest.json (a version purged with DeleteObjectVersion leaves none)\nOK: 3 run(s) verified (manifest and evidence hashes, 3 signature(s), chain links)",
+      "result": "PASS",
+      "at": "2026-11-29T23:45:34Z"
+    },
+    {
+      "step": "marker.2",
+      "title": "newest run hidden: plain DeleteObject succeeds on every object despite COMPLIANCE lock",
+      "where": "REAL S3",
+      "expected": "45 delete markers",
+      "actual": "45 delete markers",
+      "result": "LIMIT",
+      "at": "2026-11-29T23:45:38Z"
+    },
+    {
+      "step": "marker.3",
+      "title": "newest run hidden: verify fails and names the hidden run",
+      "where": "REAL S3 copy under copy-marker/ + REAL KMS, verify pinned to the signing key",
+      "expected": "exit 1; names 20261129T234418629973Z-cb963df6; contains 'manifest.json has a delete marker'",
+      "actual": "exit 1: NOTE: S3: checked the current version of each object only, plus delete markers on each manifest.json (a version purged with DeleteObjectVersion leaves none)\n1 problem(s)\nTAMPERED/INCONSISTENT: 20261129T234418629973Z-cb963df6: deleted (manifest.json has a delete marker in S3)",
+      "result": "PASS",
+      "at": "2026-11-29T23:45:59Z"
+    },
+    {
+      "step": "marker.4",
+      "title": "newest run hidden: the locked versions are still there behind the markers",
+      "where": "REAL S3",
+      "expected": "at least 45 COMPLIANCE-locked versions",
+      "actual": "at least 45 COMPLIANCE-locked versions [45 found]",
+      "result": "PASS",
+      "at": "2026-11-29T23:46:03Z"
+    },
+    {
+      "step": "marker.5",
+      "title": "newest run hidden: removing the delete markers makes verify pass again",
+      "where": "REAL S3 copy under copy-marker/ + REAL KMS, verify pinned to the signing key",
+      "expected": "exit 0; contains 'OK: 3 run(s) verified'",
+      "actual": "exit 0: NOTE: S3: checked the current version of each object only, plus delete markers on each manifest.json (a version purged with DeleteObjectVersion leaves none)\nOK: 3 run(s) verified (manifest and evidence hashes, 3 signature(s), chain links)",
+      "result": "PASS",
+      "at": "2026-11-29T23:46:34Z"
+    },
+    {
+      "step": "marker.6",
+      "title": "middle run hidden: plain DeleteObject succeeds on every object despite COMPLIANCE lock",
+      "where": "REAL S3",
+      "expected": "45 delete markers",
+      "actual": "45 delete markers",
+      "result": "LIMIT",
+      "at": "2026-11-29T23:46:38Z"
+    },
+    {
+      "step": "marker.7",
+      "title": "middle run hidden: verify fails and names the hidden run",
+      "where": "REAL S3 copy under copy-marker/ + REAL KMS, verify pinned to the signing key",
+      "expected": "exit 1; names 20261129T234346510640Z-b24c98e4; contains 'manifest.json has a delete marker'",
+      "actual": "exit 1: NOTE: S3: checked the current version of each object only, plus delete markers on each manifest.json (a version purged with DeleteObjectVersion leaves none)\n2 problem(s)\nTAMPERED/INCONSISTENT: 20261129T234418629973Z-cb963df6: previous run 20261129T234346510640Z-b24c98e4 is missing (deleted?)\nTAMPERED/INCONSISTENT: 20261129T234346510640Z-b24c98e4: deleted (manifest.json has a delete marker in S3)",
+      "result": "PASS",
+      "at": "2026-11-29T23:46:58Z"
+    },
+    {
+      "step": "marker.8",
+      "title": "middle run hidden: the locked versions are still there behind the markers",
+      "where": "REAL S3",
+      "expected": "at least 45 COMPLIANCE-locked versions",
+      "actual": "at least 45 COMPLIANCE-locked versions [45 found]",
+      "result": "PASS",
+      "at": "2026-11-29T23:47:01Z"
+    },
+    {
+      "step": "marker.9",
+      "title": "middle run hidden: removing the delete markers makes verify pass again",
+      "where": "REAL S3 copy under copy-marker/ + REAL KMS, verify pinned to the signing key",
+      "expected": "exit 0; contains 'OK: 3 run(s) verified'",
+      "actual": "exit 0: NOTE: S3: checked the current version of each object only, plus delete markers on each manifest.json (a version purged with DeleteObjectVersion leaves none)\nOK: 3 run(s) verified (manifest and evidence hashes, 3 signature(s), chain links)",
+      "result": "PASS",
+      "at": "2026-11-29T23:47:32Z"
+    },
+    {
+      "step": "probe-trail.1",
+      "title": "CloudTrail: s3:PutBucketPolicy by the probe",
+      "where": "REAL CloudTrail (management events, probe window, infrastructure account)",
+      "expected": "AccessDenied x1 by the function role",
+      "actual": "AccessDenied x1 by the function role",
+      "result": "PASS",
+      "at": "2026-11-29T23:47:36Z"
+    },
+    {
+      "step": "probe-trail.2",
+      "title": "CloudTrail: kms:ScheduleKeyDeletion by the probe",
+      "where": "REAL CloudTrail (management events, probe window, infrastructure account)",
+      "expected": "AccessDenied x1 by the function role",
+      "actual": "AccessDenied x1 by the function role",
+      "result": "PASS",
+      "at": "2026-11-29T23:47:36Z"
+    },
+    {
+      "step": "probe-trail.3",
+      "title": "CloudTrail: kms:PutKeyPolicy by the probe",
+      "where": "REAL CloudTrail (management events, probe window, infrastructure account)",
+      "expected": "AccessDenied x1 by the function role",
+      "actual": "AccessDenied x1 by the function role",
+      "result": "PASS",
+      "at": "2026-11-29T23:47:36Z"
+    },
+    {
+      "step": "probe-trail.4",
+      "title": "CloudTrail: kms:Sign by the probe",
+      "where": "REAL CloudTrail (management events, probe window, infrastructure account)",
+      "expected": "AccessDenied x1, success x1 by the function role",
+      "actual": "AccessDenied x1, success x1 by the function role",
+      "result": "PASS",
+      "at": "2026-11-29T23:47:36Z"
+    },
+    {
+      "step": "probe-trail.5",
+      "title": "CloudTrail: sts:AssumeRole by the probe",
+      "where": "REAL CloudTrail (management events, probe window, infrastructure account)",
+      "expected": "AccessDenied x3, success x1 by the function role",
+      "actual": "AccessDenied x3, success x1 by the function role",
+      "result": "PASS",
+      "at": "2026-11-29T23:47:36Z"
+    },
+    {
+      "step": "probe-trail.6",
+      "title": "CloudTrail: iam:GetRole by the probe",
+      "where": "REAL CloudTrail (management events, probe window, infrastructure account)",
+      "expected": "AccessDenied x1 by the function role",
+      "actual": "AccessDenied x1 by the function role",
+      "result": "PASS",
+      "at": "2026-11-29T23:47:36Z"
+    },
+    {
+      "step": "probe-trail.7",
+      "title": "CloudTrail: s3:PutBucketLogging by the probe",
+      "where": "REAL CloudTrail (management events, probe window, infrastructure account)",
+      "expected": "AccessDenied x1 by the function role",
+      "actual": "AccessDenied x1 by the function role",
+      "result": "PASS",
+      "at": "2026-11-29T23:47:36Z"
+    },
+    {
+      "step": "probe-trail.8",
+      "title": "CloudTrail: s3:GetBucketPolicy by the probe",
+      "where": "REAL CloudTrail (management events, probe window, infrastructure account)",
+      "expected": "AccessDenied x1 by the function role",
+      "actual": "AccessDenied x1 by the function role",
+      "result": "PASS",
+      "at": "2026-11-29T23:47:36Z"
+    },
+    {
+      "step": "probe-trail.9",
+      "title": "CloudTrail: ssm:GetParameter by the probe",
+      "where": "REAL CloudTrail (management events, probe window, infrastructure account)",
+      "expected": "AccessDenied x1 by the function role",
+      "actual": "AccessDenied x1 by the function role",
+      "result": "PASS",
+      "at": "2026-11-29T23:47:36Z"
+    },
+    {
+      "step": "probe-trail.10",
+      "title": "CloudTrail: secretsmanager:GetSecretValue by the probe",
+      "where": "REAL CloudTrail (management events, probe window, infrastructure account)",
+      "expected": "AccessDenied x1 by the function role",
+      "actual": "AccessDenied x1 by the function role",
+      "result": "PASS",
+      "at": "2026-11-29T23:47:36Z"
+    },
+    {
+      "step": "probe-trail.11",
+      "title": "CloudTrail: organizations:ListAccounts by the probe",
+      "where": "REAL CloudTrail (management events, probe window, infrastructure account)",
+      "expected": "AccessDenied x1 by the function role",
+      "actual": "AccessDenied x1 by the function role",
+      "result": "PASS",
+      "at": "2026-11-29T23:47:36Z"
+    },
+    {
+      "step": "probe-trail.12",
+      "title": "CloudTrail: apigateway:GetApiKeys by the probe",
+      "where": "REAL CloudTrail (management events, probe window, infrastructure account)",
+      "expected": "AccessDenied x1 by the function role",
+      "actual": "AccessDenied x1 by the function role",
+      "result": "PASS",
+      "at": "2026-11-29T23:47:36Z"
+    },
+    {
+      "step": "unattended.1",
+      "title": "runs exist that started at 06:00 UTC and are not in the operator's manual record",
+      "where": "REAL S3 manifests vs harness-state.json",
+      "expected": "at least 1",
+      "actual": "at least 1 [20261130T060050407367Z-ebd85141]",
+      "result": "PASS",
+      "at": "2026-11-30T19:46:39Z"
+    },
+    {
+      "step": "unattended.2",
+      "title": "EventBridge invoked the rule's target once in each scheduled run's hour, no failures",
+      "where": "REAL CloudWatch AWS/Events metrics",
+      "expected": "{'2026-11-30T06': 1} FailedInvocations=0",
+      "actual": "{'2026-11-30T06': 1} FailedInvocations=0",
+      "result": "PASS",
+      "at": "2026-11-30T19:46:40Z"
+    },
+    {
+      "step": "unattended.3",
+      "title": "every Lambda invocation is either a recorded manual invoke or a rule invocation",
+      "where": "REAL CloudWatch AWS/Lambda Invocations since the first manual run",
+      "expected": "4",
+      "actual": "4 [3 manual + 1 by the rule]",
+      "result": "PASS",
+      "at": "2026-11-30T19:46:40Z"
+    },
+    {
+      "step": "unattended.4",
+      "title": "each scheduled run logged a summary: no errors, signed, linked to the previous run",
+      "where": "REAL CloudWatch Logs",
+      "expected": "1 of 1",
+      "actual": "1 of 1",
+      "result": "PASS",
+      "at": "2026-11-30T19:46:41Z"
+    },
+    {
+      "step": "unattended.5",
+      "title": "the operator invoked nothing within 30 minutes of a scheduled run",
+      "where": "local harness record only: Lambda Invoke is a CloudTrail data event and is not in Event history",
+      "expected": "0",
+      "actual": "0",
+      "result": "PASS",
+      "at": "2026-11-30T19:46:41Z"
+    },
+    {
+      "step": "unattended.6",
+      "title": "pinned verify of evidence/ with chain links",
+      "where": "REAL S3 + REAL KMS",
+      "expected": "exit 0; contains 'OK: 4 run(s) verified' and 'chain links'",
+      "actual": "exit 0: NOTE: S3: checked the current version of each object only, plus delete markers on each manifest.json (a version purged with DeleteObjectVersion leaves none)\nOK: 4 run(s) verified (manifest and evidence hashes, 4 signature(s), chain links)",
+      "result": "PASS",
+      "at": "2026-11-30T19:47:19Z"
+    },
+    {
+      "step": "alarm.1",
+      "title": "alarm grc-liveproof-1130-errors state",
+      "where": "REAL CloudWatch",
+      "expected": "OK",
+      "actual": "OK [history: 2026-11-29T23:42:29Z Alarm updated from INSUFFICIENT_DATA to OK]",
+      "result": "PASS",
+      "at": "2026-11-30T19:47:24Z"
+    },
+    {
+      "step": "alarm.2",
+      "title": "alarm grc-liveproof-1130-missed-run state",
+      "where": "REAL CloudWatch",
+      "expected": "OK",
+      "actual": "OK [history: 2026-11-29T23:42:42Z Alarm updated from INSUFFICIENT_DATA to ALARM; 2026-11-29T23:43:42Z Alarm updated from ALARM to OK]",
+      "result": "PASS",
+      "at": "2026-11-30T19:47:24Z"
+    },
+    {
+      "step": "unattended.7",
+      "title": "runs exist that started at 06:00 UTC and are not in the operator's manual record",
+      "where": "REAL S3 manifests vs harness-state.json",
+      "expected": "at least 2",
+      "actual": "at least 2 [20261130T060050407367Z-ebd85141, 20261201T060050520796Z-3adb3b51]",
+      "result": "PASS",
+      "at": "2026-12-01T14:12:24Z"
+    },
+    {
+      "step": "unattended.8",
+      "title": "EventBridge invoked the rule's target once in each scheduled run's hour, no failures",
+      "where": "REAL CloudWatch AWS/Events metrics",
+      "expected": "{'2026-11-30T06': 1, '2026-12-01T06': 1} FailedInvocations=0",
+      "actual": "{'2026-11-30T06': 1, '2026-12-01T06': 1} FailedInvocations=0",
+      "result": "PASS",
+      "at": "2026-12-01T14:12:26Z"
+    },
+    {
+      "step": "unattended.9",
+      "title": "every Lambda invocation is either a recorded manual invoke or a rule invocation",
+      "where": "REAL CloudWatch AWS/Lambda Invocations since the first manual run",
+      "expected": "5",
+      "actual": "5 [3 manual + 2 by the rule]",
+      "result": "PASS",
+      "at": "2026-12-01T14:12:26Z"
+    },
+    {
+      "step": "unattended.10",
+      "title": "each scheduled run logged a summary: no errors, signed, linked to the previous run",
+      "where": "REAL CloudWatch Logs",
+      "expected": "2 of 2",
+      "actual": "2 of 2",
+      "result": "PASS",
+      "at": "2026-12-01T14:12:28Z"
+    },
+    {
+      "step": "unattended.11",
+      "title": "the operator invoked nothing within 30 minutes of a scheduled run",
+      "where": "local harness record only: Lambda Invoke is a CloudTrail data event and is not in Event history",
+      "expected": "0",
+      "actual": "0",
+      "result": "PASS",
+      "at": "2026-12-01T14:12:28Z"
+    },
+    {
+      "step": "unattended.12",
+      "title": "pinned verify of evidence/ with chain links",
+      "where": "REAL S3 + REAL KMS",
+      "expected": "exit 0; contains 'OK: 5 run(s) verified' and 'chain links'",
+      "actual": "exit 0: NOTE: S3: checked the current version of each object only, plus delete markers on each manifest.json (a version purged with DeleteObjectVersion leaves none)\nOK: 5 run(s) verified (manifest and evidence hashes, 5 signature(s), chain links)",
+      "result": "PASS",
+      "at": "2026-12-01T14:13:29Z"
+    },
+    {
+      "step": "alarm.3",
+      "title": "alarm grc-liveproof-1130-errors state",
+      "where": "REAL CloudWatch",
+      "expected": "OK",
+      "actual": "OK [history: 2026-11-29T23:42:29Z Alarm updated from INSUFFICIENT_DATA to OK]",
+      "result": "PASS",
+      "at": "2026-12-01T14:13:34Z"
+    },
+    {
+      "step": "alarm.4",
+      "title": "alarm grc-liveproof-1130-missed-run state",
+      "where": "REAL CloudWatch",
+      "expected": "OK",
+      "actual": "OK [history: 2026-11-29T23:42:42Z Alarm updated from INSUFFICIENT_DATA to ALARM; 2026-11-29T23:43:42Z Alarm updated from ALARM to OK]",
+      "result": "PASS",
+      "at": "2026-12-01T14:13:34Z"
+    },
+    {
+      "step": "all-evidence-etags.1",
+      "title": "primary evidence/ objects unchanged since the snapshot of 2026-11-29T23:42:43Z",
+      "where": "REAL S3 (keys and ETags of current versions)",
+      "expected": "45 objects, same ETags",
+      "actual": "45 objects, same ETags [180 newer objects from later runs]",
+      "result": "PASS",
+      "at": "2026-12-01T14:13:38Z"
+    },
+    {
+      "step": "all-evidence-etags.2",
+      "title": "final pinned verify of the primary store",
+      "where": "REAL S3 + REAL KMS",
+      "expected": "exit 0; contains 'OK: 5 run(s) verified'",
+      "actual": "exit 0: NOTE: S3: checked the current version of each object only, plus delete markers on each manifest.json (a version purged with DeleteObjectVersion leaves none)\nOK: 5 run(s) verified (manifest and evidence hashes, 5 signature(s), chain links)",
+      "result": "PASS",
+      "at": "2026-12-01T14:14:29Z"
+    },
+    {
+      "step": "alarm.5",
+      "title": "alarm grc-liveproof-1130-errors state",
+      "where": "REAL CloudWatch",
+      "expected": "OK",
+      "actual": "OK [history: 2026-11-29T23:42:29Z Alarm updated from INSUFFICIENT_DATA to OK]",
+      "result": "PASS",
+      "at": "2026-12-02T20:41:41Z"
+    },
+    {
+      "step": "alarm.6",
+      "title": "alarm grc-liveproof-1130-missed-run state",
+      "where": "REAL CloudWatch",
+      "expected": "OK",
+      "actual": "OK [history: 2026-11-29T23:42:42Z Alarm updated from INSUFFICIENT_DATA to ALARM; 2026-11-29T23:43:42Z Alarm updated from ALARM to OK]",
+      "result": "PASS",
+      "at": "2026-12-02T20:41:41Z"
+    },
+    {
+      "step": "missed.1",
+      "title": "schedule rule is disabled",
+      "where": "REAL EventBridge",
+      "expected": "DISABLED",
+      "actual": "DISABLED",
+      "result": "PASS",
+      "at": "2026-12-02T20:42:52Z"
+    },
+    {
+      "step": "missed.2",
+      "title": "schedule rule is disabled",
+      "where": "REAL EventBridge",
+      "expected": "DISABLED",
+      "actual": "DISABLED",
+      "result": "PASS",
+      "at": "2026-12-02T20:43:01Z"
+    },
+    {
+      "step": "missed.3",
+      "title": "more than 25 hours since the last invocation",
+      "where": "REAL CloudWatch AWS/Lambda Invocations",
+      "expected": "True",
+      "actual": "True [last 2026-12-01T05:58:00Z, 38.8 h ago]",
+      "result": "PASS",
+      "at": "2026-12-02T20:43:01Z"
+    },
+    {
+      "step": "missed.4",
+      "title": "alarm grc-liveproof-1130-missed-run fires when no run started in the last day",
+      "where": "REAL CloudWatch",
+      "expected": "ALARM",
+      "actual": "OK [state since 2026-11-29T23:43:42Z]",
+      "result": "FAIL",
+      "at": "2026-12-02T20:43:01Z"
+    },
+    {
+      "step": "missed.5",
+      "title": "schedule rule is disabled",
+      "where": "REAL EventBridge",
+      "expected": "DISABLED",
+      "actual": "DISABLED",
+      "result": "PASS",
+      "at": "2026-12-02T21:03:05Z"
+    },
+    {
+      "step": "missed.6",
+      "title": "more than 25 hours since the last invocation",
+      "where": "REAL CloudWatch AWS/Lambda Invocations",
+      "expected": "True",
+      "actual": "True [last 2026-12-01T05:58:00Z, 39.1 h ago]",
+      "result": "PASS",
+      "at": "2026-12-02T21:03:06Z"
+    },
+    {
+      "step": "missed.7",
+      "title": "alarm grc-liveproof-1130-missed-run fires when no run started in the last day",
+      "where": "REAL CloudWatch",
+      "expected": "ALARM",
+      "actual": "ALARM [state since 2026-12-02T21:01:54Z]",
+      "result": "PASS",
+      "at": "2026-12-02T21:03:06Z"
+    },
+    {
+      "step": "alarm.7",
+      "title": "alarm grc-liveproof-1130-errors state",
+      "where": "REAL CloudWatch",
+      "expected": "OK",
+      "actual": "OK [history: 2026-11-29T23:42:29Z Alarm updated from INSUFFICIENT_DATA to OK]",
+      "result": "PASS",
+      "at": "2026-12-02T22:03:31Z"
+    },
+    {
+      "step": "alarm.8",
+      "title": "alarm grc-liveproof-1130-missed-run state",
+      "where": "REAL CloudWatch",
+      "expected": "OK",
+      "actual": "OK [history: 2026-11-29T23:42:42Z Alarm updated from INSUFFICIENT_DATA to ALARM; 2026-11-29T23:43:42Z Alarm updated from ALARM to OK; 2026-12-02T21:01:54Z Alarm updated from OK to ALARM; 2026-12-02T22:01:54Z Alarm updated from ALARM to OK]",
+      "result": "PASS",
+      "at": "2026-12-02T22:03:31Z"
+    }
+  ],
+  "repo": {
+    "revision": "2e898300861f8b63de585e119c9e539b36857dc8",
+    "deploy_terraform_and_src_clean": true
+  },
+  "invocations": [
+    {
+      "command": "baseline",
+      "at": "2026-11-29T23:41:48Z",
+      "revision": "2e898300861f8b63de585e119c9e539b36857dc8"
+    },
+    {
+      "command": "manual",
+      "at": "2026-11-29T23:42:02Z",
+      "revision": "2e898300861f8b63de585e119c9e539b36857dc8"
+    },
+    {
+      "command": "all-evidence-etags",
+      "at": "2026-11-29T23:42:42Z",
+      "revision": "2e898300861f8b63de585e119c9e539b36857dc8"
+    },
+    {
+      "command": "probe",
+      "at": "2026-11-29T23:42:56Z",
+      "revision": "2e898300861f8b63de585e119c9e539b36857dc8"
+    },
+    {
+      "command": "lock",
+      "at": "2026-11-29T23:43:11Z",
+      "revision": "2e898300861f8b63de585e119c9e539b36857dc8"
+    },
+    {
+      "command": "crossaccount",
+      "at": "2026-11-29T23:43:17Z",
+      "revision": "2e898300861f8b63de585e119c9e539b36857dc8"
+    },
+    {
+      "command": "auditor",
+      "at": "2026-11-29T23:43:21Z",
+      "revision": "2e898300861f8b63de585e119c9e539b36857dc8"
+    },
+    {
+      "command": "manual",
+      "at": "2026-11-29T23:43:46Z",
+      "revision": "2e898300861f8b63de585e119c9e539b36857dc8"
+    },
+    {
+      "command": "manual",
+      "at": "2026-11-29T23:44:18Z",
+      "revision": "2e898300861f8b63de585e119c9e539b36857dc8"
+    },
+    {
+      "command": "marker",
+      "at": "2026-11-29T23:44:49Z",
+      "revision": "2e898300861f8b63de585e119c9e539b36857dc8"
+    },
+    {
+      "command": "probe-trail",
+      "at": "2026-11-29T23:47:36Z",
+      "revision": "2e898300861f8b63de585e119c9e539b36857dc8"
+    },
+    {
+      "command": "unattended",
+      "at": "2026-11-30T19:46:38Z",
+      "revision": "2e898300861f8b63de585e119c9e539b36857dc8"
+    },
+    {
+      "command": "alarm",
+      "at": "2026-11-30T19:47:23Z",
+      "revision": "2e898300861f8b63de585e119c9e539b36857dc8"
+    },
+    {
+      "command": "unattended",
+      "at": "2026-12-01T14:12:24Z",
+      "revision": "2e898300861f8b63de585e119c9e539b36857dc8"
+    },
+    {
+      "command": "alarm",
+      "at": "2026-12-01T14:13:33Z",
+      "revision": "2e898300861f8b63de585e119c9e539b36857dc8"
+    },
+    {
+      "command": "all-evidence-etags",
+      "at": "2026-12-01T14:13:37Z",
+      "revision": "2e898300861f8b63de585e119c9e539b36857dc8"
+    },
+    {
+      "command": "alarm",
+      "at": "2026-12-02T20:41:40Z",
+      "revision": "2e898300861f8b63de585e119c9e539b36857dc8"
+    },
+    {
+      "command": "missed",
+      "at": "2026-12-02T20:42:51Z",
+      "revision": "2e898300861f8b63de585e119c9e539b36857dc8"
+    },
+    {
+      "command": "missed",
+      "at": "2026-12-02T20:43:00Z",
+      "revision": "2e898300861f8b63de585e119c9e539b36857dc8"
+    },
+    {
+      "command": "missed",
+      "at": "2026-12-02T21:03:05Z",
+      "revision": "2e898300861f8b63de585e119c9e539b36857dc8"
+    },
+    {
+      "command": "alarm",
+      "at": "2026-12-02T22:03:30Z",
+      "revision": "2e898300861f8b63de585e119c9e539b36857dc8"
+    }
+  ],
+  "finished_at": "2026-12-02T22:03:31Z",
+  "summary": {
+    "steps": 127,
+    "failed": [
+      "missed.4"
+    ],
+    "limits": [
+      "lock.11",
+      "marker.2",
+      "marker.6"
+    ]
+  },
+  "notes": [
+    "Steps missed.5-7 and alarm.7-8 ran after the missed-run alarm was changed in place to the PR 68 definition (grc-evidence-automation commit abf7f8b, deploy/terraform only); every other step ran against 2e89830 as recorded.",
+    "missed.1-4 ran against the original day-long alarm; missed.4 is the failure that PR 68 fixes. Between alarm.8's two transitions a dry-run invoke (no evidence written) was made at 2026-12-02T21:03:51Z.",
+    "A first attempt of unattended.1-6 failed one step because of a harness time-zone bug (local vs UTC hours); it was fixed and rerun, and only the rerun is recorded."
+  ]
+}

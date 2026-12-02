@@ -12,7 +12,7 @@ Read-only Python collectors gather configuration evidence from AWS (and optional
 
 [Collect evidence](#quick-start) · [Verify an evidence set](#integrity-signing-chain-and-verify) · [Auditor permissions](#auditor-access)
 
-**Verified live:** at revision `df02dc4`, three Lambda runs in a real AWS account ran with no errors and were signed with KMS and hash-chained. `grc-evidence verify` with a pinned key passed on them, using an SSO profile, and caught edited, re-signed, deleted and inserted runs on copies. Deleting the newest run was not detected then; a later CLI run against real S3 (2026-12-01) showed `verify` now reports a newest run hidden by a delete marker. A first run at `20131a7` found two bugs that are now fixed. An earlier build was deployed separately and exposed a reserved-concurrency bug, now configurable. [Evidence](docs/live-deployment-verification.md).
+**Verified live:** at revision `2e89830`, the Terraform stack ran for three days in a real AWS account with Object Lock (`COMPLIANCE`) and a second account read through `reader_role`. Two unattended scheduled runs and three manual ones were signed, hash-chained and error-free, and a pinned `verify` passed on all five. Real calls made as the collector role that it must not make were denied, and so were deleting locked versions or shortening their retention. A newest run hidden by a delete marker failed `verify`. The test also found that the missed-run alarm never fired after runs stopped; [PR 68](https://github.com/DustyStudy/grc-evidence-automation/pull/68) fixes it, and the fixed alarm fired and cleared live. Earlier runs (September 2026, `20131a7` and `df02dc4`) covered signing and tampering on copies and found three bugs, all fixed. [Evidence](docs/live-deployment-verification.md).
 
 ```mermaid
 flowchart LR
@@ -173,7 +173,7 @@ The Terraform module can grant that access. `auditor_principal_arns` (default `[
 - `kms:Decrypt` on the evidence key, only when the call comes through S3 in the stack's region (`kms:ViaService`);
 - `kms:Verify` and `kms:GetPublicKey` on the signing key.
 
-An empty list adds no statements. The grants are read-only and the bucket's TLS and encryption denies still apply. A principal in another account also needs the same actions allowed by IAM in its own account. These policies pass `terraform validate` and a test that checks each grant is opt-in; they have not been exercised against a live account, and the `kms:ViaService` condition is untested against real S3. See [deploy/terraform/README.md](deploy/terraform/README.md).
+An empty list adds no statements. The grants are read-only and the bucket's TLS and encryption denies still apply. A principal in another account also needs the same actions allowed by IAM in its own account. These policies pass `terraform validate` and a test that checks each grant is opt-in. In live run 5, a same-account role with no identity policy ran a pinned `verify s3://...` with only these grants (so `kms:Decrypt` through S3 worked), and its writes, deletes, `kms:Sign` and version listing outside `evidence/` were denied. A principal in another account was not tested. See [deploy/terraform/README.md](deploy/terraform/README.md).
 
 ### FIPS endpoints
 
