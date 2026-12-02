@@ -97,3 +97,17 @@ def test_auditor_access_is_opt_in_and_scoped():
         "AuditorVerifySignatures": '"kms:Verify", "kms:GetPublicKey"',
     }
     assert set(re.findall(gate + r'sid\s+= "(Auditor\w+)"', text)) == set(grants)
+
+
+def test_missed_run_alarm_uses_hourly_filled_buckets():
+    # A day-long period stays OK while the previous day's datapoint is in the evaluation range.
+    text = (TF / "main.tf").read_text(encoding="utf-8")
+    alarm = re.search(r'"aws_cloudwatch_metric_alarm" "missed_run" \{(.*?)\n\}', text, re.DOTALL)
+    assert alarm, "missed_run alarm not found in main.tf"
+    body = alarm.group(1)
+    assert re.search(r'expression\s*=\s*"FILL\(m1, 0\)"', body)
+    assert re.search(r"period\s*=\s*3600\b", body)
+    assert re.search(r"evaluation_periods\s*=\s*25\b", body)
+    assert re.search(r"datapoints_to_alarm\s*=\s*25\b", body)
+    assert re.search(r'treat_missing_data\s*=\s*"breaching"', body)
+    assert "86400" not in body
