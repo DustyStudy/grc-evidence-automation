@@ -54,8 +54,8 @@ def _ev(roles, status=Status.FAIL, **data):
     )
 
 
-def _run(n):
-    return RunManifest(f"20261203T0{n}0000Z-x", "", "", "", [], {}, [])
+def _run(n, version="0.3.0"):
+    return RunManifest(f"20261203T0{n}0000Z-x", "", "", version, [], {}, [])
 
 
 def _events(events):
@@ -78,6 +78,16 @@ def test_new_duplicate_unknown_owner_resolved_and_reopened():
     done = [t for t in ledger["tickets"].values() if t["status"] == "resolved"]
     assert [(t["role_arn"], t["resolved_run"]) for t in done] == [(OWNED, _run(3).run_id)]
     assert _events(triage(_run(4), [_ev(wide)], OWNERS, ledger)) == ["duplicate", "reopened"]
+    back = next(t for t in ledger["tickets"].values() if t["role_arn"] == OWNED)
+    assert (back["first_run"], back["reopened_run"]) == (_run(1).run_id, _run(4).run_id)
+
+
+def test_a_duplicate_takes_an_owner_added_since():
+    ledger: dict = {}
+    triage(_run(1), [_ev({UNOWNED: WIDE})], OWNERS, ledger)
+    owners = {**OWNERS, UNOWNED: "o/new"}
+    (dup,) = triage(_run(2), [_ev({UNOWNED: WIDE})], owners, ledger)
+    assert (dup["event"], dup["owner"], dup["action"]) == ("duplicate", "o/new", "terraform_pr")
 
 
 def test_a_changed_trust_is_a_new_ticket_and_resolves_the_old_one():
@@ -101,6 +111,12 @@ def test_an_incomplete_run_resolves_nothing(evidence):
     assert [t["status"] for t in ledger["tickets"].values()] == ["open"]
 
 
+def test_a_run_from_a_release_before_the_oidc_rules_resolves_nothing():
+    ledger: dict = {}
+    triage(_run(1), [_ev({OWNED: WIDE})], OWNERS, ledger)
+    assert triage(_run(2, version="0.2.0"), [_ev({OWNED: None})], OWNERS, ledger) == []
+
+
 def test_an_older_run_is_refused():
     ledger: dict = {}
     triage(_run(2), [_ev({OWNED: WIDE})], OWNERS, ledger)
@@ -118,7 +134,7 @@ def test_owner_lookup_is_case_sensitive_and_first_match_wins(tmp_path):
         load_owners(bad)
 
 
-def _cli(tmp_path, monkeypatch, problems):
+def _cli(tmp_path, monkeypatch, problems, chain_checked=True, signatures=1):
     owners = tmp_path / "owners.yaml"
     owners.write_text("'arn:aws:iam::*:role/grc-oidc-canary': o/r\n", encoding="utf-8")
     ledger = tmp_path / "ledger.json"
@@ -127,7 +143,10 @@ def _cli(tmp_path, monkeypatch, problems):
 
     def verify(path, key_id):
         seen["key_id"] = key_id
-        return SimpleNamespace(problems=problems)
+        assert path != tmp_path  # a snapshot copy is verified, then read
+        return SimpleNamespace(
+            problems=problems, chain_checked=chain_checked, signatures=signatures, runs=1
+        )
 
     monkeypatch.setattr(cli, "verify_run", verify)
     monkeypatch.setattr(cli, "load_run", lambda p: (_run(1), [_ev({OWNED: WIDE})]))
@@ -137,8 +156,17 @@ def _cli(tmp_path, monkeypatch, problems):
     return code, ledger.read_text(encoding="utf-8")
 
 
-def test_cli_refuses_runs_that_fail_verification(tmp_path, monkeypatch, capsys):
-    code, ledger = _cli(tmp_path, monkeypatch, ["r: manifest hash does not match its contents"])
+@pytest.mark.parametrize(
+    "result",
+    [
+        {"problems": ["r: manifest hash does not match its contents"]},
+        {"problems": [], "chain_checked": False},
+        {"problems": [], "signatures": 0},
+    ],
+    ids=["tampered", "chain-not-checked", "unsigned-run"],
+)
+def test_cli_refuses_runs_that_fail_verification(tmp_path, monkeypatch, capsys, result):
+    code, ledger = _cli(tmp_path, monkeypatch, **result)
     assert code == 1
     assert ledger == '{"last_run": ""}'
     assert "no tickets, ledger unchanged" in capsys.readouterr().err

@@ -14,7 +14,7 @@ aws sts get-caller-identity --query Arn --output text   # arn:<partition>:sts::<
 
 1. **Deploy.** `terraform -chdir=terraform init`, then `terraform -chdir=terraform plan -out=tfplan`, read the plan, and `terraform -chdir=terraform apply tfplan`. Copy `config.example.yaml` to `config.yaml` and set `kms_key_id` to the `signing_key_arn` output.
 2. **Baseline.** `grc-evidence collect --config config.yaml`, then `grc-evidence tickets ./runs --key-id <signing_key_arn> --owners owners.yaml --ledger tickets.json`. Expect no ticket events.
-3. **Drift.** Copy `drift-trust.example.json` to `drift-trust.json` and set your account ID. Widen the canary with `aws iam update-assume-role-policy --role-name grc-oidc-canary --policy-document file://drift-trust.json`, and create the unowned role by hand with the same trust: `aws iam create-role --role-name grc-oidc-canary-unowned --assume-role-policy-document file://drift-trust.json`. Both now trust `repo:<owner>/*`.
+3. **Drift.** Copy `drift-trust.example.json` to `drift-trust.json` and set the provider ARN to your partition and account (the `partition` and `account_id` outputs). Widen the canary with `aws iam update-assume-role-policy --role-name grc-oidc-canary --policy-document file://drift-trust.json`, and create the unowned role by hand with the same trust: `aws iam create-role --role-name grc-oidc-canary-unowned --assume-role-policy-document file://drift-trust.json`. Both now trust `repo:<owner>/*`.
 4. **Finding.** Collect and run `tickets` again. Expect two `NEW` events: `grc-oidc-canary` with `action=terraform_pr` and its owner, `grc-oidc-canary-unowned` with `owner=UNKNOWN action=triage`.
 5. **Duplicate.** Collect and run `tickets` once more. Expect two `DUPLICATE` events and no new ticket.
 6. **Terraform PR.** Open a PR that changes `owned_role_subjects` in [terraform/main.tf](terraform/main.tf): name the extra repository that needed access as an exact subject rather than a wildcard. Cite the ticket's fingerprint and the run IDs. After merge, plan and apply from the merged commit. The apply puts the trust back to `StringEquals`.
@@ -23,10 +23,12 @@ aws sts get-caller-identity --query Arn --output text   # arn:<partition>:sts::<
 
 ## Teardown
 
+First save the output of `grc-evidence verify ./runs --key-id <signing_key_arn>`: once the key is scheduled for deletion, KMS refuses to verify with it, so the runs can't be verified after the destroy.
+
 ```bash
 aws iam delete-role --role-name grc-oidc-canary-unowned
 terraform -chdir=terraform plan -destroy -out=destroy.tfplan
 terraform -chdir=terraform apply destroy.tfplan
 ```
 
-The key goes into a 7-day deletion window. The runs stay verifiable until the key is deleted, so keep a record of `verify` output from before then.
+The key goes into a 7-day deletion window, and can be restored with `aws kms cancel-key-deletion` during it if the runs must be verified again.

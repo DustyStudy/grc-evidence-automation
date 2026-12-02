@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -308,24 +310,40 @@ def cmd_verify(args: argparse.Namespace) -> int:
 def cmd_tickets(args: argparse.Namespace) -> int:
     """Ticket the GitHub OIDC findings of the latest run, only after every run verifies."""
     ledger_path = Path(args.ledger)
+    if not args.key_id.strip():
+        print("error: --key-id must name the signing key", file=sys.stderr)
+        return 2
     try:
         owners = load_owners(args.owners)
-        result = verify_run(args.input, key_id=args.key_id)
+        with tempfile.TemporaryDirectory(prefix="grc-tickets-") as tmp:
+            # Verify and read one copy, so a run written or replaced meanwhile is never read
+            # without being verified.
+            snapshot = Path(tmp) / "runs"
+            shutil.copytree(args.input, snapshot)
+            result = verify_run(snapshot, key_id=args.key_id)
+            problems = list(result.problems)
+            if not problems and not result.chain_checked:
+                problems.append("chain not checked: pass the parent of the run directories")
+            if not problems and result.signatures != result.runs:
+                problems.append(f"{result.signatures} of {result.runs} run(s) validly signed")
+            if problems:
+                for p in problems:
+                    print(f"TAMPERED/INCONSISTENT: {p}", file=sys.stderr)
+                print(
+                    "error: runs failed verification; no tickets, ledger unchanged", file=sys.stderr
+                )
+                return 1
+            manifest, evidence = load_run(snapshot)
     except (OSError, ValueError, ClientError, BotoCoreError, yaml.YAMLError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    if result.problems:
-        for p in result.problems:
-            print(f"TAMPERED/INCONSISTENT: {p}", file=sys.stderr)
-        print("error: runs failed verification; no tickets, ledger unchanged", file=sys.stderr)
-        return 1
     try:
-        manifest, evidence = load_run(args.input)
         ledger = json.loads(ledger_path.read_text(encoding="utf-8")) if ledger_path.exists() else {}
         events = triage(manifest, evidence, owners, ledger)
-        ledger_path.write_text(
-            json.dumps(ledger, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-        )
+        # Replace, never truncate: a failed write leaves the old ledger whole.
+        partial = ledger_path.with_name(ledger_path.name + ".tmp")
+        partial.write_text(json.dumps(ledger, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        os.replace(partial, ledger_path)
     except (OSError, KeyError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

@@ -93,10 +93,10 @@ The block above leaves out `provider`, `title`, `collected_at` and `data`, which
 
 `grc-evidence tickets ./evidence --key-id <signing_key_arn> --owners owners.yaml --ledger tickets.json` turns the GitHub OIDC trust findings of `aws.iam_privileged_access` in the latest run into tickets, by fixed rules. No model is called and no pull request is opened.
 
-- It first verifies every run under the directory: hashes, signatures against the pinned key, and the chain. If anything fails, it tickets nothing and leaves the ledger as it was.
-- A ticket's fingerprint is a hash of the role ARN, the finding and the role's recorded `oidc_trusts`. A fingerprint that is already open is a duplicate, not a new ticket. Once a later run has examined that account completely (not `error`, not truncated), an open fingerprint it no longer reports is marked resolved. A resolved fingerprint that comes back is reopened, and a changed trust gets a new fingerprint.
-- The owners file maps role ARN globs to the repository that owns the role's Terraform; the first match wins. A matched ticket asks for a Terraform PR in that repository. A role nothing matches goes to `triage`, so it is never routed to a guessed owner.
-- The ledger is a plain JSON file. It isn't signed: what it says can be checked against the signed runs it names (`first_run`, `last_run`, `resolved_run`).
+- It copies the store, then verifies every run in the copy: hashes, signatures against the pinned key, and the chain. Every run must be signed, and the input must be the parent of the run directories so the chain is checked. If anything fails, it tickets nothing and leaves the ledger as it was. It then reads the latest run from the same copy.
+- A ticket's fingerprint is a hash of the role ARN, the finding and the role's recorded `oidc_trusts`. A fingerprint that is already open is a duplicate, not a new ticket. Once a later run has examined that account completely (not `error`, not truncated), an open fingerprint it no longer reports is marked resolved. A run from a release before 0.3.0, which did not judge OIDC trusts, resolves nothing. A resolved fingerprint that comes back is reopened (its `first_run` is kept), and a changed trust gets a new fingerprint.
+- The owners file maps role ARN globs to the repository that owns the role's Terraform; the first match wins. A matched ticket asks for a Terraform PR in that repository. A role nothing matches goes to `triage`, so it is never routed to a guessed owner. The owners file is read again on every run, so an owner added later applies to open tickets.
+- The ledger is a plain JSON file, replaced whole on each write. It isn't signed and isn't locked, so run one `tickets` at a time per ledger. What it says can be checked against the signed runs it names (`first_run`, `last_run`, `resolved_run`).
 
 [examples/oidc-drift](examples/oidc-drift/README.md) has a sandbox fixture and the steps for a live test.
 
