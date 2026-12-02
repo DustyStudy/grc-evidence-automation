@@ -4,7 +4,12 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-02
+
+What was run live, and at which revision (details in docs/live-deployment-verification.md): the delete-marker check, the auditor grant, Object Lock, the collector role's denials, cross-account collection and two scheduled runs at `2e89830` (run 5); the missed-run alarm fix at `abf7f8b`, applied to the same stack; the OIDC trust records and `first_party_account_ids` from the CLI at `0a566bc` (run 4). The released Lambda zip itself was not deployed.
+
 ### Upgrade notes
+- **Re-apply the collector module.** The missed-run alarm changes in place (see Fixed), and the auditor grant gains `s3:ListBucketVersions`.
 - **Auditors need `s3:ListBucketVersions`.** Re-apply the collector module if you set `auditor_principal_arns`; otherwise add the action yourself. Without it `verify s3://...` still runs and can exit 0, and says hidden runs were not checked.
 - **Expect more listed roles and possibly new findings from `aws.iam_privileged_access`.** Every role that trusts an IAM OIDC provider is now listed (GitHub Actions roles, EKS service-account roles and so on), and a GitHub trust with no `sub` condition or a wildcard owner (HIGH) or repository name (MEDIUM) is a finding, so a record that passed can now be `fail`. No new IAM permissions and nothing to re-apply.
 - **Every run's `config_sha256` changes once.** The manifest's `parameters` gain `first_party_account_ids` (default `[]`), which is part of the hashed config. Results are unchanged until you set it.
@@ -143,7 +148,8 @@ Actions the repository owner or an operator has to take; nothing in the code doe
 ### Security
 - Closed findings from a security scan (see the commit history for details).
 
-[Unreleased]: https://github.com/DustyStudy/grc-evidence-automation/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/DustyStudy/grc-evidence-automation/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/DustyStudy/grc-evidence-automation/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/DustyStudy/grc-evidence-automation/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/DustyStudy/grc-evidence-automation/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/DustyStudy/grc-evidence-automation/releases/tag/v0.1.0
