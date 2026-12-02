@@ -18,6 +18,9 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 - The module's auditor grant adds `s3:ListBucketVersions`, limited to the `evidence/` prefix.
 - Documentation no longer says Object Lock prevents deleting the newest run: it keeps the locked version, but a delete marker can still hide it. `aws login` profiles are documented as unsupported with FIPS endpoints in the commercial partition.
 
+### Fixed
+- **The missed-run alarm never fired after the schedule stopped.** It used one day-long period, and CloudWatch looks back further than one period: the previous day's invocation kept it `OK`, so `treat_missing_data = "breaching"` was never applied. In a live test it was still `OK` 38.8 hours after the last run. It now counts invocations per hour, with missing hours filled as 0 (`FILL`), and alarms after 25 hours without one. Re-apply the module; the alarm is changed in place.
+
 ## [0.2.0] - 2026-11-29
 
 ### Upgrade notes

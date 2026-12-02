@@ -520,24 +520,42 @@ resource "aws_cloudwatch_metric_alarm" "errors" {
   }
 }
 
-# A run that never starts emits no Errors datapoint, so alarm on a day without invocations.
-# The 1-day period assumes a daily schedule (the schedule_expression default); a less
-# frequent schedule would alarm between runs.
+# A run that never starts emits no Errors datapoint, so alarm on 25 hours without invocations.
+# Hourly buckets with FILL(m1, 0) turn empty hours into real zeros: a single day-long period
+# stayed OK for 38.8 h in a live test, because CloudWatch's evaluation range still held the
+# previous day's datapoint and ignored treat_missing_data. 25 h assumes a daily schedule
+# (the schedule_expression default); a less frequent schedule would alarm between runs.
 resource "aws_cloudwatch_metric_alarm" "missed_run" {
   alarm_name          = "${var.name}-missed-run"
-  alarm_description   = "No evidence collection run started in the last day"
-  namespace           = "AWS/Lambda"
-  metric_name         = "Invocations"
-  statistic           = "Sum"
-  period              = 86400
-  evaluation_periods  = 1
+  alarm_description   = "No evidence collection run started in the last 25 hours"
   threshold           = 1
   comparison_operator = "LessThanThreshold"
+  evaluation_periods  = 25
+  datapoints_to_alarm = 25
   treat_missing_data  = "breaching"
   alarm_actions       = var.alarm_actions
   tags                = var.tags
 
-  dimensions = {
-    FunctionName = aws_lambda_function.collector.function_name
+  metric_query {
+    id          = "e1"
+    expression  = "FILL(m1, 0)"
+    label       = "Invocations per hour (missing hours as 0)"
+    return_data = true
+  }
+
+  metric_query {
+    id          = "m1"
+    return_data = false
+
+    metric {
+      namespace   = "AWS/Lambda"
+      metric_name = "Invocations"
+      stat        = "Sum"
+      period      = 3600
+
+      dimensions = {
+        FunctionName = aws_lambda_function.collector.function_name
+      }
+    }
   }
 }
