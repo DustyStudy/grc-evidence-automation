@@ -4,6 +4,9 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Added
+- **`grc-evidence tickets` turns GitHub OIDC trust findings into tickets, by rules only.** It verifies every stored run (hashes, signatures against `--key-id`, chain) and tickets nothing if one fails. For the latest run it fingerprints each GitHub OIDC finding of `aws.iam_privileged_access` (role ARN, message, recorded `oidc_trusts`), looks the role up in an owners file (role ARN glob to repository) and updates a JSON ledger. An open fingerprint seen again is a duplicate. One missing from a run that examined the account completely is resolved. A role with no owner goes to triage. No model is called and no pull request is opened. [examples/oidc-drift](examples/oidc-drift/README.md) is a sandbox fixture for a live test. Unit-tested only so far.
+
 ## [0.3.0] - 2026-12-02
 
 What was run live, and at which revision (details in docs/live-deployment-verification.md): the delete-marker check, the auditor grant, Object Lock, the collector role's denials, cross-account collection and two scheduled runs at `2e89830` (run 5); the missed-run alarm fix at `abf7f8b`, applied to the same stack; the OIDC trust records and `first_party_account_ids` from the CLI at `0a566bc` (run 4). The released Lambda zip itself was not deployed.

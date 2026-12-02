@@ -81,12 +81,24 @@ The block above leaves out `provider`, `title`, `collected_at` and `data`, which
 |---|---|---|
 | `collect` | `--config FILE` (YAML; without it: the current credentials' account, `us-east-1`, every collector). `--output DIR` writes to a local directory and replaces the config's sinks. `--only a,b` runs only those collector ids (it replaces `collectors.include`; `exclude` still applies). `--regions a,b` replaces the top-level `regions` (an account's own `regions` list still wins). `--dry-run` collects and prints but builds no sinks and writes nothing. `--fail-on-findings` exits 1 when any record is `fail` or `error`. | `0` delivered. `1` with `--fail-on-findings`, a record is `fail` or `error`. `2` config, input, signing or chain-read error, or no sink configured. `3` a sink failed (reported ahead of `1`). |
 | `verify` | `--key-id ARN`, `--skip-signature` (see [Integrity](#integrity-signing-chain-and-verify)) | `0` verified. `1` a problem was found. `2` the input couldn't be read. |
+| `tickets` | `--key-id ARN`, `--owners FILE`, `--ledger FILE`, all required (see [Ticket OIDC findings](#ticket-oidc-findings)) | `0` ledger written. `1` a run failed verification: nothing ticketed, ledger unchanged. `2` an input couldn't be read, or the run is older than the ledger's last run. |
 | `report` | `--framework`, `--format markdown\|json`, `--no-verify` | `0` rendered. `1` the run's hashes don't verify, nothing rendered. `2` the input couldn't be read. |
 | `narrate` | `--framework` (default `nist_800_53`), `--control ID` (repeatable), `--no-verify`. Needs the `ai` extra and `ANTHROPIC_API_KEY` (see [Draft narratives with Claude](#draft-narratives-with-claude)) | `0` every control drafted. `1` the run's hashes don't verify, or a control could not be drafted (the rest are still printed). `2` the input couldn't be read. |
 | `coverage` | `--framework`, `--format text\|markdown`, `--check` validates the crosswalk only | `0`, or `1` when `--check` finds a mapping problem. |
 | `collectors`, `permissions` | `collectors --format text\|markdown` | `0` |
 
 `report` checks the run's record and manifest hashes before it renders, and refuses a run that fails. `--no-verify` renders it anyway with a warning on stderr. It doesn't check signatures or the chain; that's `verify`. A `--dry-run` with `signing` configured still calls `kms:Sign`, because the manifest is signed before delivery. A bad command line exits 2 (argparse).
+
+### Ticket OIDC findings
+
+`grc-evidence tickets ./evidence --key-id <signing_key_arn> --owners owners.yaml --ledger tickets.json` turns the GitHub OIDC trust findings of `aws.iam_privileged_access` in the latest run into tickets, by fixed rules. No model is called and no pull request is opened.
+
+- It first verifies every run under the directory: hashes, signatures against the pinned key, and the chain. If anything fails, it tickets nothing and leaves the ledger as it was.
+- A ticket's fingerprint is a hash of the role ARN, the finding and the role's recorded `oidc_trusts`. A fingerprint that is already open is a duplicate, not a new ticket. Once a later run has examined that account completely (not `error`, not truncated), an open fingerprint it no longer reports is marked resolved. A resolved fingerprint that comes back is reopened, and a changed trust gets a new fingerprint.
+- The owners file maps role ARN globs to the repository that owns the role's Terraform; the first match wins. A matched ticket asks for a Terraform PR in that repository. A role nothing matches goes to `triage`, so it is never routed to a guessed owner.
+- The ledger is a plain JSON file. It isn't signed: what it says can be checked against the signed runs it names (`first_run`, `last_run`, `resolved_run`).
+
+[examples/oidc-drift](examples/oidc-drift/README.md) has a sandbox fixture and the steps for a live test.
 
 ### Draft narratives with Claude
 

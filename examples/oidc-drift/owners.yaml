@@ -1,0 +1,3 @@
+# Role ARN glob -> repository that owns the role's Terraform. First match wins, case-sensitive.
+# grc-oidc-canary-unowned is left out on purpose: its tickets go to triage.
+"arn:aws:iam::*:role/grc-oidc-canary": DustyStudy/grc-evidence-automation

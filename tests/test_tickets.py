@@ -1,0 +1,152 @@
+"""grc-evidence tickets: GitHub OIDC findings to deduplicated, owner-routed tickets (rules only)."""
+
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from grcevidence import cli
+from grcevidence.models import Evidence, Finding, RunManifest, Severity, Status
+from grcevidence.tickets import load_owners, owner_of, triage
+
+MSG = (
+    "GitHub OIDC trust has a StringLike sub with a wildcard in the repository name: "
+    "other repositories of the owner can assume the role"
+)
+OWNED = "arn:aws:iam::111111111111:role/grc-oidc-canary"
+UNOWNED = "arn:aws:iam::111111111111:role/grc-oidc-canary-unowned"
+OWNERS = {"arn:aws:iam::*:role/grc-oidc-canary": "DustyStudy/grc-evidence-automation"}
+WIDE = "repo:DustyStudy/*"
+
+
+def _ev(roles, status=Status.FAIL, **data):
+    """aws.iam_privileged_access evidence; ``roles`` maps role ARN to a wildcard sub, or None."""
+    findings, resources = [], []
+    for arn, sub in roles.items():
+        name = arn.rsplit("/", 1)[1]
+        trust = [
+            {
+                "provider": "arn:aws:iam::111111111111:oidc-provider/token.actions.githubusercontent.com",
+                "conditions": {
+                    "StringLike": {"token.actions.githubusercontent.com:sub": [sub or "x"]}
+                },
+            }
+        ]
+        attrs = {"arn": arn, "oidc_trusts": trust}
+        resources.append(
+            {"id": name, "type": "AWS::IAM::Role", "compliant": not sub, "attributes": attrs}
+        )
+        if sub:
+            findings.append(Finding(name, MSG, Severity.MEDIUM))
+    return Evidence(
+        collector="aws.iam_privileged_access",
+        provider="aws",
+        title="t",
+        account="111111111111",
+        region="global",
+        collected_at="2026-12-03T00:00:00Z",
+        status=status,
+        summary="s",
+        findings=findings,
+        data={"resources": resources, **data},
+    )
+
+
+def _run(n):
+    return RunManifest(f"20261203T0{n}0000Z-x", "", "", "", [], {}, [])
+
+
+def _events(events):
+    return sorted(e["event"] for e in events)
+
+
+def test_new_duplicate_unknown_owner_resolved_and_reopened():
+    ledger: dict = {}
+    wide = {OWNED: WIDE, UNOWNED: WIDE}
+    first = triage(_run(1), [_ev(wide)], OWNERS, ledger)
+    assert sorted((e["event"], e["action"], e["owner"] or "") for e in first) == [
+        ("new", "terraform_pr", "DustyStudy/grc-evidence-automation"),
+        ("new", "triage", ""),
+    ]
+    # Seen again before the fix: no new ticket.
+    assert _events(triage(_run(2), [_ev(wide)], OWNERS, ledger)) == ["duplicate", "duplicate"]
+    assert len(ledger["tickets"]) == 2
+    fixed = triage(_run(3), [_ev({OWNED: None, UNOWNED: WIDE})], OWNERS, ledger)
+    assert _events(fixed) == ["duplicate", "resolved"]
+    done = [t for t in ledger["tickets"].values() if t["status"] == "resolved"]
+    assert [(t["role_arn"], t["resolved_run"]) for t in done] == [(OWNED, _run(3).run_id)]
+    assert _events(triage(_run(4), [_ev(wide)], OWNERS, ledger)) == ["duplicate", "reopened"]
+
+
+def test_a_changed_trust_is_a_new_ticket_and_resolves_the_old_one():
+    ledger: dict = {}
+    triage(_run(1), [_ev({OWNED: WIDE})], OWNERS, ledger)
+    assert _events(triage(_run(2), [_ev({OWNED: "repo:DustyStudy/a*"})], OWNERS, ledger)) == [
+        "new",
+        "resolved",
+    ]
+
+
+@pytest.mark.parametrize(
+    "evidence",
+    [[], [_ev({}, status=Status.ERROR)], [_ev({}, truncated=True)]],
+    ids=["no-iam-evidence", "collector-error", "truncated"],
+)
+def test_an_incomplete_run_resolves_nothing(evidence):
+    ledger: dict = {}
+    triage(_run(1), [_ev({OWNED: WIDE})], OWNERS, ledger)
+    assert triage(_run(2), evidence, OWNERS, ledger) == []
+    assert [t["status"] for t in ledger["tickets"].values()] == ["open"]
+
+
+def test_an_older_run_is_refused():
+    ledger: dict = {}
+    triage(_run(2), [_ev({OWNED: WIDE})], OWNERS, ledger)
+    with pytest.raises(ValueError, match="older"):
+        triage(_run(1), [], OWNERS, ledger)
+
+
+def test_owner_lookup_is_case_sensitive_and_first_match_wins(tmp_path):
+    owners = {"arn:aws:iam::*:role/a*": "o/first", "arn:aws:iam::*:role/ab": "o/second"}
+    assert owner_of("arn:aws:iam::1:role/ab", owners) == "o/first"
+    assert owner_of("arn:aws:iam::1:role/AB", owners) is None
+    bad = tmp_path / "owners.yaml"
+    bad.write_text("- just a list\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="mapping"):
+        load_owners(bad)
+
+
+def _cli(tmp_path, monkeypatch, problems):
+    owners = tmp_path / "owners.yaml"
+    owners.write_text("'arn:aws:iam::*:role/grc-oidc-canary': o/r\n", encoding="utf-8")
+    ledger = tmp_path / "ledger.json"
+    ledger.write_text('{"last_run": ""}', encoding="utf-8")
+    seen = {}
+
+    def verify(path, key_id):
+        seen["key_id"] = key_id
+        return SimpleNamespace(problems=problems)
+
+    monkeypatch.setattr(cli, "verify_run", verify)
+    monkeypatch.setattr(cli, "load_run", lambda p: (_run(1), [_ev({OWNED: WIDE})]))
+    argv = ["tickets", str(tmp_path), "--key-id", "arn:k", "--owners", str(owners)]
+    code = cli.main([*argv, "--ledger", str(ledger)])
+    assert seen["key_id"] == "arn:k"  # the signing key is pinned, never taken from the manifest
+    return code, ledger.read_text(encoding="utf-8")
+
+
+def test_cli_refuses_runs_that_fail_verification(tmp_path, monkeypatch, capsys):
+    code, ledger = _cli(tmp_path, monkeypatch, ["r: manifest hash does not match its contents"])
+    assert code == 1
+    assert ledger == '{"last_run": ""}'
+    assert "no tickets, ledger unchanged" in capsys.readouterr().err
+
+
+def test_cli_writes_the_ledger_for_verified_runs(tmp_path, monkeypatch, capsys):
+    code, ledger = _cli(tmp_path, monkeypatch, [])
+    assert code == 0
+    (ticket,) = json.loads(ledger)["tickets"].values()
+    assert ticket["owner"] == "o/r" and ticket["action"] == "terraform_pr"
+    assert "NEW" in capsys.readouterr().out

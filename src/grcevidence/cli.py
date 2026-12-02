@@ -8,6 +8,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import yaml
 from botocore.exceptions import BotoCoreError, ClientError
 
 from grcevidence import __version__
@@ -31,6 +32,7 @@ from grcevidence.report import (
 )
 from grcevidence.runner import Config, ConfigError, aws_session, build_sinks, deliver, run
 from grcevidence.sinks import SinkError
+from grcevidence.tickets import load_owners, triage
 
 
 def cmd_collectors(args: argparse.Namespace) -> int:
@@ -303,6 +305,39 @@ def cmd_verify(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_tickets(args: argparse.Namespace) -> int:
+    """Ticket the GitHub OIDC findings of the latest run, only after every run verifies."""
+    ledger_path = Path(args.ledger)
+    try:
+        owners = load_owners(args.owners)
+        result = verify_run(args.input, key_id=args.key_id)
+    except (OSError, ValueError, ClientError, BotoCoreError, yaml.YAMLError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    if result.problems:
+        for p in result.problems:
+            print(f"TAMPERED/INCONSISTENT: {p}", file=sys.stderr)
+        print("error: runs failed verification; no tickets, ledger unchanged", file=sys.stderr)
+        return 1
+    try:
+        manifest, evidence = load_run(args.input)
+        ledger = json.loads(ledger_path.read_text(encoding="utf-8")) if ledger_path.exists() else {}
+        events = triage(manifest, evidence, owners, ledger)
+        ledger_path.write_text(
+            json.dumps(ledger, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+    except (OSError, KeyError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    for e in events:
+        print(
+            f"{e['event'].upper():<9} {e['fingerprint']} {e['severity']:<6} {e['role_arn']} "
+            f"owner={e['owner'] or 'UNKNOWN'} action={e['action']}"
+        )
+    print(f"run {manifest.run_id}: {len(events)} ticket event(s), ledger {ledger_path}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="grc-evidence", description="Cloud control-evidence automation."
@@ -380,6 +415,17 @@ def build_parser() -> argparse.ArgumentParser:
         "--skip-signature", action="store_true", help="do not call KMS to check signatures"
     )
     v.set_defaults(func=cmd_verify)
+
+    t = sub.add_parser(
+        "tickets",
+        help="Ticket GitHub OIDC trust findings of the latest run (rules only), after verifying "
+        "every run's hashes, signature and chain.",
+    )
+    t.add_argument("input", help="parent of run directories (all are verified, the latest used)")
+    t.add_argument("--key-id", required=True, help="KMS key (ARN) every run must be signed with")
+    t.add_argument("--owners", required=True, help="YAML: role ARN glob -> owner repository")
+    t.add_argument("--ledger", required=True, help="JSON ledger of tickets, created if missing")
+    t.set_defaults(func=cmd_tickets)
     return p
 
 
