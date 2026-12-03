@@ -63,6 +63,15 @@ wildcard repository name. The other rules, a changed trust, reopening and runs
 from before 0.3.0 are covered by unit tests only. GovCloud, cross-account
 collection and the Lambda stack were not part of this run.
 
+### Run 6 teardown
+
+On 2026-12-03, after the pinned `verify` above was saved: the hand-made role
+was deleted with `aws iam delete-role`, and the three Terraform resources were
+destroyed from a saved destroy plan (0 to add, 0 to change, 3 to destroy).
+Afterwards neither role existed, the alias was gone, the Terraform state was
+empty, and the key was `PendingDeletion` for 2026-12-10. Once the key is
+deleted, the run 6 signatures can't be checked again.
+
 ## Run 5 (2026-11-29 to 2026-12-02): the Lambda stack with Object Lock, the schedule and two accounts
 
 The module deployed from a throwaway root module, with the Lambda left on its
