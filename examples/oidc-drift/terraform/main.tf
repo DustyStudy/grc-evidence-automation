@@ -16,6 +16,9 @@ data "aws_iam_openid_connect_provider" "github" {
 locals {
   owned_role_subjects = [
     "repo:DustyStudy/grc-evidence-automation:environment:oidc-canary",
+    # Ticket cf93dcf94a7f4623: the trust was widened by hand to repo:DustyStudy/* for one more
+    # repository. Name that repository exactly instead of the wildcard.
+    "repo:DustyStudy/pr-risk-gate:environment:oidc-canary",
   ]
 }
 
