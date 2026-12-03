@@ -31,3 +31,10 @@ grc.yaml
 .env
 
 .DS_Store
+
+# examples/oidc-drift live-test output (account ids, plans)
+examples/oidc-drift/config.yaml
+examples/oidc-drift/drift-trust.json
+examples/oidc-drift/runs/
+examples/oidc-drift/tickets.json
+examples/oidc-drift/terraform/*tfplan

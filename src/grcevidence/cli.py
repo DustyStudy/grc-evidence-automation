@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import shutil
 import sys
 import tempfile
 from pathlib import Path
 
+import yaml
 from botocore.exceptions import BotoCoreError, ClientError
 
 from grcevidence import __version__
@@ -31,6 +34,7 @@ from grcevidence.report import (
 )
 from grcevidence.runner import Config, ConfigError, aws_session, build_sinks, deliver, run
 from grcevidence.sinks import SinkError
+from grcevidence.tickets import load_owners, triage
 
 
 def cmd_collectors(args: argparse.Namespace) -> int:
@@ -303,6 +307,55 @@ def cmd_verify(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_tickets(args: argparse.Namespace) -> int:
+    """Ticket the GitHub OIDC findings of the latest run, only after every run verifies."""
+    ledger_path = Path(args.ledger)
+    if not args.key_id.strip():
+        print("error: --key-id must name the signing key", file=sys.stderr)
+        return 2
+    try:
+        owners = load_owners(args.owners)
+        with tempfile.TemporaryDirectory(prefix="grc-tickets-") as tmp:
+            # Verify and read one copy, so a run written or replaced meanwhile is never read
+            # without being verified.
+            snapshot = Path(tmp) / "runs"
+            shutil.copytree(args.input, snapshot)
+            result = verify_run(snapshot, key_id=args.key_id)
+            problems = list(result.problems)
+            if not problems and not result.chain_checked:
+                problems.append("chain not checked: pass the parent of the run directories")
+            if not problems and result.signatures != result.runs:
+                problems.append(f"{result.signatures} of {result.runs} run(s) validly signed")
+            if problems:
+                for p in problems:
+                    print(f"TAMPERED/INCONSISTENT: {p}", file=sys.stderr)
+                print(
+                    "error: runs failed verification; no tickets, ledger unchanged", file=sys.stderr
+                )
+                return 1
+            manifest, evidence = load_run(snapshot)
+    except (OSError, ValueError, ClientError, BotoCoreError, yaml.YAMLError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    try:
+        ledger = json.loads(ledger_path.read_text(encoding="utf-8")) if ledger_path.exists() else {}
+        events = triage(manifest, evidence, owners, ledger)
+        # Replace, never truncate: a failed write leaves the old ledger whole.
+        partial = ledger_path.with_name(ledger_path.name + ".tmp")
+        partial.write_text(json.dumps(ledger, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        os.replace(partial, ledger_path)
+    except (OSError, KeyError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    for e in events:
+        print(
+            f"{e['event'].upper():<9} {e['fingerprint']} {e['severity']:<6} {e['role_arn']} "
+            f"owner={e['owner'] or 'UNKNOWN'} action={e['action']}"
+        )
+    print(f"run {manifest.run_id}: {len(events)} ticket event(s), ledger {ledger_path}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="grc-evidence", description="Cloud control-evidence automation."
@@ -380,6 +433,17 @@ def build_parser() -> argparse.ArgumentParser:
         "--skip-signature", action="store_true", help="do not call KMS to check signatures"
     )
     v.set_defaults(func=cmd_verify)
+
+    t = sub.add_parser(
+        "tickets",
+        help="Ticket GitHub OIDC trust findings of the latest run (rules only), after verifying "
+        "every run's hashes, signature and chain.",
+    )
+    t.add_argument("input", help="parent of run directories (all are verified, the latest used)")
+    t.add_argument("--key-id", required=True, help="KMS key (ARN) every run must be signed with")
+    t.add_argument("--owners", required=True, help="YAML: role ARN glob -> owner repository")
+    t.add_argument("--ledger", required=True, help="JSON ledger of tickets, created if missing")
+    t.set_defaults(func=cmd_tickets)
     return p
 
 

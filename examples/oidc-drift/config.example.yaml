@@ -1,0 +1,11 @@
+# Collector config for the OIDC drift test: one collector, signed runs, a local store.
+# Copy to config.yaml and set kms_key_id to the stack's signing_key_arn output.
+regions: [us-east-1]   # the stack's region
+collectors:
+  include: [aws.iam_privileged_access]
+use_fips_endpoint: true
+signing:
+  kms_key_id: arn:aws:kms:us-east-1:111111111111:key/REPLACE-WITH-KEY-ID
+sinks:
+  - type: local
+    path: ./runs
