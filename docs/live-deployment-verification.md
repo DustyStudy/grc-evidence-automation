@@ -1,10 +1,76 @@
 # Live deployment verification
 
-Five live runs: run 5 deploys the Lambda stack with Object Lock, a second
+Six live runs: run 6 takes a GitHub OIDC trust drift from finding to Terraform
+PR to signed evidence with `grc-evidence tickets`, run 5 deploys the Lambda stack with Object Lock, a second
 account and the real schedule for two days, run 4 checks delete-marker
 detection and the new privileged-access attributes from the command line, run 3 repeats run 2 after
 the two bugs it found were fixed, run 2 covers KMS manifest signing and the
 hash chain, and run 1 is the first deployment of an earlier build.
+
+## Run 6 (2026-12-02 to 2026-12-03): OIDC drift to a Terraform PR to signed evidence
+
+The [`examples/oidc-drift`](../examples/oidc-drift/README.md) runbook, run end
+to end in a sandbox account. Dates are UTC. Account and key IDs are masked.
+Every step, with its expected and actual output, is in
+[`proof/oidc-drift-run.json`](proof/oidc-drift-run.json).
+
+- **Revisions:** the collector CLI and the `tickets` command at `126e4bc`
+  (PR 71 head, merged as `80d3218`) for the baseline, drift, duplicate and
+  tamper steps; the fixture fix applied from `main` at `c17c473` (PR 72), with
+  the closure run collected from the same checkout.
+- **Environment:** one sandbox member account, commercial partition,
+  `us-east-1`, AWS provider 6.74.0, `use_fips_endpoint = true` for both the
+  collector and Terraform. Collection ran from the command line (`python -m
+  grcevidence.cli`) into a local store, signed with the fixture's asymmetric
+  key. The Lambda stack was not deployed.
+- **Fixture:** one zero-permission role, `grc-oidc-canary`, trusting the
+  account's existing GitHub OIDC provider with an exact `StringEquals` subject,
+  and the signing key. The second role, `grc-oidc-canary-unowned`, was created
+  by hand during the drift step and is not in the owners file.
+- **Result:** 8 steps, 0 failed. No step called a model.
+
+### What ran and what it showed
+
+| Step | Result |
+|---|---|
+| Baseline: collect, then `tickets` | the canary's record shows its exact subject; 0 OIDC ticket events |
+| Drift, by hand: widen the canary's trust and create the unowned role, both with `StringLike` `sub` = `repo:DustyStudy/*` | done outside Terraform |
+| Collect, then `tickets` | `NEW` `terraform_pr` ticket for the canary, routed to this repository; `NEW` `triage` ticket for the unowned role, `owner=UNKNOWN` |
+| Collect and `tickets` again, before any fix | both `DUPLICATE`, no new ticket |
+| One role name changed in the latest run's evidence file, on a copy of the store and ledger | `tickets` exits 1 with `content does not match its sha256`, writes no ticket, and the ledger copy is byte-identical |
+| Terraform PR 72: name the one extra repository as an exact subject; plan from `main` (0 to add, 1 to change, 0 to destroy); apply | the trust is back to `StringEquals` with two exact subjects |
+| Collect, then `tickets` | canary ticket `RESOLVED` in the new run; the unowned role's ticket `DUPLICATE`, still open for triage |
+| `verify ./runs --key-id <signing key>` | `OK: 4 run(s) verified (manifest and evidence hashes, 4 signature(s), chain links)` |
+
+Two things went wrong on the way, and the JSON records both. A first
+collection set `AWS_REGION` but not `AWS_DEFAULT_REGION`, so STS went to
+`sts-fips.aws-global`, which does not exist. It wrote one error record, which
+was moved aside, and the store restarted at genesis. A `verify` run without the
+sandbox profile was denied `kms:Verify`, as a caller from another account
+should be.
+
+The Terraform provider could not use the SSO profile with `use_fips_endpoint =
+true`: it sent `GetRoleCredentials` to `portal.sso-fips.us-east-2`, which does
+not exist. A profile whose `credential_process` runs `aws configure
+export-credentials` for the SSO profile kept every service call on FIPS.
+
+### What run 6 does not show
+
+The ledger is a local file and isn't signed or locked. Concurrent writers, the
+owners file under change control, and a real repository's own deploy pipeline
+applying the fix were not exercised. Neither was any OIDC rule other than a
+wildcard repository name. The other rules, a changed trust, reopening and runs
+from before 0.3.0 are covered by unit tests only. GovCloud, cross-account
+collection and the Lambda stack were not part of this run.
+
+### Run 6 teardown
+
+On 2026-12-03, after the pinned `verify` above was saved: the hand-made role
+was deleted with `aws iam delete-role`, and the three Terraform resources were
+destroyed from a saved destroy plan (0 to add, 0 to change, 3 to destroy).
+Afterwards neither role existed, the alias was gone, the Terraform state was
+empty, and the key was `PendingDeletion` for 2026-12-10. Once the key is
+deleted, the run 6 signatures can't be checked again.
 
 ## Run 5 (2026-11-29 to 2026-12-02): the Lambda stack with Object Lock, the schedule and two accounts
 

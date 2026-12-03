@@ -1,0 +1,143 @@
+{
+  "title": "OIDC drift: finding to Terraform PR to signed evidence (run 6)",
+  "date_utc": "2026-12-02/2026-12-03",
+  "environment": "sandbox member account, commercial partition, us-east-1, use_fips_endpoint true; collector CLI from the repository (python -m grcevidence.cli), local sink",
+  "fixture": "examples/oidc-drift at 126e4bc (applied) and c17c473 (fix applied)",
+  "runs": [
+    "20261202T232022550948Z-c2ef45c7",
+    "20261203T032627015922Z-916a1f86",
+    "20261203T032648665042Z-af05e5c3",
+    "20261203T034524336341Z-33c159a7"
+  ],
+  "steps": [
+    {
+      "step": "baseline",
+      "revision": "126e4bc",
+      "who": "Claude",
+      "action": "collect (aws.iam_privileged_access, signed) then tickets",
+      "expected": "canary recorded with its exact StringEquals sub; 0 OIDC ticket events",
+      "actual": [
+        "run 20261202T232022550948Z-c2ef45c7: 0 ticket event(s), ledger tickets.json"
+      ],
+      "result": "pass"
+    },
+    {
+      "step": "drift",
+      "revision": "126e4bc",
+      "who": "person, by hand",
+      "action": "aws iam update-assume-role-policy on grc-oidc-canary and aws iam create-role grc-oidc-canary-unowned, both with StringLike sub repo:DustyStudy/*",
+      "expected": "trusts widened outside Terraform",
+      "actual": [
+        "done"
+      ],
+      "result": "pass"
+    },
+    {
+      "step": "finding",
+      "revision": "126e4bc",
+      "who": "Claude",
+      "action": "collect then tickets",
+      "expected": "NEW terraform_pr ticket for grc-oidc-canary with its owner; NEW triage ticket for grc-oidc-canary-unowned with owner UNKNOWN",
+      "actual": [
+        "NEW       cf93dcf94a7f4623 medium arn:aws:iam::<account>:role/grc-oidc-canary owner=DustyStudy/grc-evidence-automation action=terraform_pr",
+        "NEW       e5cb3f5e0fb8ad10 medium arn:aws:iam::<account>:role/grc-oidc-canary-unowned owner=UNKNOWN action=triage",
+        "run 20261203T032627015922Z-916a1f86: 2 ticket event(s), ledger tickets.json"
+      ],
+      "result": "pass"
+    },
+    {
+      "step": "duplicate",
+      "revision": "126e4bc",
+      "who": "Claude",
+      "action": "collect then tickets again, before any fix",
+      "expected": "two DUPLICATE events, no new ticket",
+      "actual": [
+        "DUPLICATE cf93dcf94a7f4623 medium arn:aws:iam::<account>:role/grc-oidc-canary owner=DustyStudy/grc-evidence-automation action=terraform_pr",
+        "DUPLICATE e5cb3f5e0fb8ad10 medium arn:aws:iam::<account>:role/grc-oidc-canary-unowned owner=UNKNOWN action=triage",
+        "run 20261203T032648665042Z-af05e5c3: 2 ticket event(s), ledger tickets.json"
+      ],
+      "result": "pass"
+    },
+    {
+      "step": "failed-verification",
+      "revision": "126e4bc",
+      "who": "Claude",
+      "action": "copy the store and ledger, change one role name in the latest run's evidence file, run tickets on the copy",
+      "expected": "exit 1, TAMPERED/INCONSISTENT, no tickets, ledger byte-identical",
+      "actual": [
+        "TAMPERED/INCONSISTENT: 20261203T032648665042Z-af05e5c3: aws.iam_privileged_access__<account>__global.json: content does not match its sha256",
+        "error: runs failed verification; no tickets, ledger unchanged",
+        "exit=1",
+        "ledger sha256 unchanged (sha256sum -c: OK)"
+      ],
+      "result": "pass"
+    },
+    {
+      "step": "terraform-pr",
+      "revision": "c17c473",
+      "who": "Claude opened, person merged and applied",
+      "action": "PR 72 adds repo:DustyStudy/pr-risk-gate:environment:oidc-canary to owned_role_subjects; plan from main 0 to add, 1 to change, 0 to destroy; apply",
+      "expected": "trust back to StringEquals with two exact subjects",
+      "actual": [
+        "Apply complete! Resources: 0 added, 1 changed, 0 destroyed."
+      ],
+      "result": "pass"
+    },
+    {
+      "step": "closure",
+      "revision": "c17c473",
+      "who": "Claude",
+      "action": "collect then tickets",
+      "expected": "RESOLVED for the canary's ticket; DUPLICATE for the unowned role, still triage",
+      "actual": [
+        "DUPLICATE e5cb3f5e0fb8ad10 medium arn:aws:iam::<account>:role/grc-oidc-canary-unowned owner=UNKNOWN action=triage",
+        "RESOLVED  cf93dcf94a7f4623 medium arn:aws:iam::<account>:role/grc-oidc-canary owner=DustyStudy/grc-evidence-automation action=terraform_pr",
+        "run 20261203T034524336341Z-33c159a7: 2 ticket event(s), ledger tickets.json"
+      ],
+      "result": "pass"
+    },
+    {
+      "step": "verify",
+      "revision": "c17c473",
+      "who": "Claude",
+      "action": "verify runs --key-id <signing-key>",
+      "expected": "every run signed and chained",
+      "actual": [
+        "OK: 4 run(s) verified (manifest and evidence hashes, 4 signature(s), chain links)"
+      ],
+      "result": "pass"
+    }
+  ],
+  "ledger_after_closure": {
+    "last_run": "20261203T034524336341Z-33c159a7",
+    "tickets": {
+      "cf93dcf94a7f4623": {
+        "account": "<account>",
+        "action": "terraform_pr",
+        "first_run": "20261203T032627015922Z-916a1f86",
+        "last_run": "20261203T032648665042Z-af05e5c3",
+        "message": "GitHub OIDC trust has a StringLike sub with a wildcard in the repository name: other repositories of the owner can assume the role",
+        "owner": "DustyStudy/grc-evidence-automation",
+        "resolved_run": "20261203T034524336341Z-33c159a7",
+        "role_arn": "arn:aws:iam::<account>:role/grc-oidc-canary",
+        "severity": "medium",
+        "status": "resolved"
+      },
+      "e5cb3f5e0fb8ad10": {
+        "account": "<account>",
+        "action": "triage",
+        "first_run": "20261203T032627015922Z-916a1f86",
+        "last_run": "20261203T034524336341Z-33c159a7",
+        "message": "GitHub OIDC trust has a StringLike sub with a wildcard in the repository name: other repositories of the owner can assume the role",
+        "owner": null,
+        "role_arn": "arn:aws:iam::<account>:role/grc-oidc-canary-unowned",
+        "severity": "medium",
+        "status": "open"
+      }
+    }
+  },
+  "disclosed": [
+    "A first collection attempt (not in runs) wrote one error record: with AWS_REGION but no AWS_DEFAULT_REGION, STS went to sts-fips.aws-global, which does not exist. It was moved aside and the store restarted at genesis.",
+    "A verify call made without the sandbox profile failed with AccessDenied on kms:Verify, as expected for another account's caller."
+  ]
+}
