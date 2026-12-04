@@ -34,7 +34,7 @@ from grcevidence.report import (
 )
 from grcevidence.runner import Config, ConfigError, aws_session, build_sinks, deliver, run
 from grcevidence.sinks import SinkError
-from grcevidence.tickets import load_owners, triage
+from grcevidence.tickets import check_ledger, load_owners, triage
 
 
 def cmd_collectors(args: argparse.Namespace) -> int:
@@ -319,7 +319,11 @@ def cmd_tickets(args: argparse.Namespace) -> int:
             # Verify and read one copy, so a run written or replaced meanwhile is never read
             # without being verified.
             snapshot = Path(tmp) / "runs"
-            shutil.copytree(args.input, snapshot)
+            # Links are copied as links and then refused, never followed out of the store.
+            shutil.copytree(args.input, snapshot, symlinks=True)
+            links = [p for p in snapshot.rglob("*") if p.is_symlink()]
+            if links:
+                raise ValueError(f"the store holds a link: {links[0].relative_to(snapshot)}")
             result = verify_run(snapshot, key_id=args.key_id)
             problems = list(result.problems)
             if not problems and not result.chain_checked:
@@ -338,19 +342,28 @@ def cmd_tickets(args: argparse.Namespace) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     try:
-        ledger = json.loads(ledger_path.read_text(encoding="utf-8")) if ledger_path.exists() else {}
+        text = ledger_path.read_text(encoding="utf-8") if ledger_path.exists() else "{}"
+        ledger = check_ledger(json.loads(text))
         events = triage(manifest, evidence, owners, ledger)
-        # Replace, never truncate: a failed write leaves the old ledger whole.
-        partial = ledger_path.with_name(ledger_path.name + ".tmp")
-        partial.write_text(json.dumps(ledger, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        os.replace(partial, ledger_path)
-    except (OSError, KeyError, ValueError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        # Replace, never truncate: a new, uniquely named file, so a failed write leaves the old
+        # ledger whole and nothing already at a fixed temp name is written through.
+        fd, partial = tempfile.mkstemp(prefix=ledger_path.name + ".", dir=ledger_path.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(json.dumps(ledger, indent=2, sort_keys=True) + "\n")
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(partial, ledger_path)
+        except BaseException:
+            Path(partial).unlink(missing_ok=True)
+            raise
+    except (OSError, ValueError) as exc:
+        print(f"error: ledger {ledger_path}: {exc}", file=sys.stderr)
         return 2
     for e in events:
         print(
-            f"{e['event'].upper():<9} {e['fingerprint']} {e['severity']:<6} {e['role_arn']} "
-            f"owner={e['owner'] or 'UNKNOWN'} action={e['action']}"
+            f"{e['event'].upper():<10} {e['fingerprint']} {e['severity']:<6} {e['role_arn']} "
+            f"owner={e.get('owner') or 'UNKNOWN'} action={e['action']}"
         )
     print(f"run {manifest.run_id}: {len(events)} ticket event(s), ledger {ledger_path}")
     return 0

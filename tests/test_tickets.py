@@ -90,19 +90,55 @@ def test_a_duplicate_takes_an_owner_added_since():
     assert (dup["event"], dup["owner"], dup["action"]) == ("duplicate", "o/new", "terraform_pr")
 
 
-def test_a_changed_trust_is_a_new_ticket_and_resolves_the_old_one():
+def test_a_changed_trust_with_the_same_finding_supersedes_the_old_ticket():
+    # Release review v0.4.0: a widened trust marked the old ticket resolved, though not fixed.
     ledger: dict = {}
     triage(_run(1), [_ev({OWNED: WIDE})], OWNERS, ledger)
-    assert _events(triage(_run(2), [_ev({OWNED: "repo:DustyStudy/a*"})], OWNERS, ledger)) == [
-        "new",
-        "resolved",
+    events = triage(_run(2), [_ev({OWNED: "repo:DustyStudy/a*"})], OWNERS, ledger)
+    assert _events(events) == ["new", "superseded"]
+    new = next(e for e in events if e["event"] == "new")
+    old = next(t for t in ledger["tickets"].values() if t["status"] == "superseded")
+    assert old["superseded_by"] == new["fingerprint"] and "resolved_run" not in old
+    # The old trust coming back reopens the old ticket.
+    assert _events(triage(_run(3), [_ev({OWNED: WIDE})], OWNERS, ledger)) == [
+        "reopened",
+        "superseded",
     ]
+
+
+def test_a_reopened_ticket_keeps_the_run_that_resolved_it():
+    ledger: dict = {}
+    triage(_run(1), [_ev({OWNED: WIDE})], OWNERS, ledger)
+    triage(_run(2), [_ev({OWNED: None})], OWNERS, ledger)
+    triage(_run(3), [_ev({OWNED: WIDE})], OWNERS, ledger)
+    (t,) = ledger["tickets"].values()
+    assert (t["status"], t["resolved_run"], t["reopened_run"]) == (
+        "open",
+        _run(2).run_id,
+        _run(3).run_id,
+    )
+
+
+def test_a_status_set_by_a_person_is_left_alone():
+    ledger: dict = {}
+    triage(_run(1), [_ev({OWNED: WIDE})], OWNERS, ledger)
+    (t,) = ledger["tickets"].values()
+    t["status"] = "accepted_risk"
+    assert triage(_run(2), [_ev({OWNED: WIDE})], OWNERS, ledger) == []
+    assert triage(_run(3), [_ev({OWNED: None})], OWNERS, ledger) == []
+    assert t["status"] == "accepted_risk"
 
 
 @pytest.mark.parametrize(
     "evidence",
-    [[], [_ev({}, status=Status.ERROR)], [_ev({}, truncated=True)]],
-    ids=["no-iam-evidence", "collector-error", "truncated"],
+    [
+        [],
+        [_ev({}, status=Status.ERROR)],
+        [_ev({}, truncated=True)],
+        [_ev({}, status=Status.INFO)],
+        [_ev({}, status=Status.NOT_APPLICABLE)],
+    ],
+    ids=["no-iam-evidence", "collector-error", "truncated", "info", "not-applicable"],
 )
 def test_an_incomplete_run_resolves_nothing(evidence):
     ledger: dict = {}
@@ -134,11 +170,11 @@ def test_owner_lookup_is_case_sensitive_and_first_match_wins(tmp_path):
         load_owners(bad)
 
 
-def _cli(tmp_path, monkeypatch, problems, chain_checked=True, signatures=1):
+def _cli(tmp_path, monkeypatch, problems, chain_checked=True, signatures=1, ledger_text=None):
     owners = tmp_path / "owners.yaml"
     owners.write_text("'arn:aws:iam::*:role/grc-oidc-canary': o/r\n", encoding="utf-8")
     ledger = tmp_path / "ledger.json"
-    ledger.write_text('{"last_run": ""}', encoding="utf-8")
+    ledger.write_text(ledger_text or '{"last_run": ""}', encoding="utf-8")
     seen = {}
 
     def verify(path, key_id):
@@ -178,3 +214,49 @@ def test_cli_writes_the_ledger_for_verified_runs(tmp_path, monkeypatch, capsys):
     (ticket,) = json.loads(ledger)["tickets"].values()
     assert ticket["owner"] == "o/r" and ticket["action"] == "terraform_pr"
     assert "NEW" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[]",
+        "null",
+        '{"last_run": 5}',
+        '{"tickets": []}',
+        '{"tickets": {"a": "x"}}',
+        '{"tickets": {"a": {"status": "open", "account": "111111111111"}}}',
+    ],
+)
+def test_cli_refuses_a_malformed_ledger_and_leaves_it_unchanged(
+    tmp_path, monkeypatch, capsys, text
+):
+    # Release review v0.4.0: these raised a traceback, the last one after rewriting the ledger.
+    code, ledger = _cli(tmp_path, monkeypatch, [], ledger_text=text)
+    assert (code, ledger) == (2, text)
+    assert "ledger" in capsys.readouterr().err
+
+
+def test_cli_does_not_write_through_a_file_at_the_old_temp_name(tmp_path, monkeypatch):
+    # Release review v0.4.0: the fixed "<ledger>.tmp" name truncated whatever was there.
+    other = tmp_path / "ledger.json.tmp"
+    other.write_text("keep", encoding="utf-8")
+    code, _ = _cli(tmp_path, monkeypatch, [])
+    assert code == 0 and other.read_text(encoding="utf-8") == "keep"
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "ledger.json",
+        "ledger.json.tmp",
+        "owners.yaml",
+    ]
+
+
+def test_cli_refuses_a_store_with_a_symlink(tmp_path, monkeypatch, capsys):
+    # Release review v0.4.0: copytree followed links, copying whatever they pointed at.
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    try:
+        (tmp_path / "link").symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("creating symlinks needs a privilege here")
+    code, ledger = _cli(tmp_path, monkeypatch, [])
+    assert (code, ledger) == (2, '{"last_run": ""}')
+    assert "link" in capsys.readouterr().err
