@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import shutil
+import stat
 import sys
 import tempfile
 from pathlib import Path
@@ -307,6 +308,16 @@ def cmd_verify(args: argparse.Namespace) -> int:
     return 0
 
 
+def _refuse_links(folder: str, names: list[str]) -> set[str]:
+    """copytree ``ignore`` hook: a symlink or Windows junction (any reparse point) is an error."""
+    for name in names:
+        st = os.lstat(os.path.join(folder, name))
+        reparse = getattr(st, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        if stat.S_ISLNK(st.st_mode) or reparse:
+            raise ValueError(f"the store holds a link: {os.path.join(folder, name)}")
+    return set()
+
+
 def cmd_tickets(args: argparse.Namespace) -> int:
     """Ticket the GitHub OIDC findings of the latest run, only after every run verifies."""
     ledger_path = Path(args.ledger)
@@ -319,8 +330,9 @@ def cmd_tickets(args: argparse.Namespace) -> int:
             # Verify and read one copy, so a run written or replaced meanwhile is never read
             # without being verified.
             snapshot = Path(tmp) / "runs"
-            # Links are copied as links and then refused, never followed out of the store.
-            shutil.copytree(args.input, snapshot, symlinks=True)
+            # Links are refused, never followed out of the store: junctions while copying
+            # (copytree recurses into them), symlinks also in the copy, which keeps them as links.
+            shutil.copytree(args.input, snapshot, symlinks=True, ignore=_refuse_links)
             links = [p for p in snapshot.rglob("*") if p.is_symlink()]
             if links:
                 raise ValueError(f"the store holds a link: {links[0].relative_to(snapshot)}")
@@ -353,6 +365,8 @@ def cmd_tickets(args: argparse.Namespace) -> int:
                 f.write(json.dumps(ledger, indent=2, sort_keys=True) + "\n")
                 f.flush()
                 os.fsync(f.fileno())
+            if ledger_path.exists():  # keep the old mode, not mkstemp's 0600
+                os.chmod(partial, stat.S_IMODE(ledger_path.stat().st_mode))
             os.replace(partial, ledger_path)
         except BaseException:
             Path(partial).unlink(missing_ok=True)

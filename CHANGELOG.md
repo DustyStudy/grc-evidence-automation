@@ -17,8 +17,8 @@ These were found in the release review of `tickets` before it shipped; each has 
 - **Only a `pass` or `fail` record resolves tickets.** An `info` or `not_applicable` record of `aws.iam_privileged_access` with no findings resolved every open ticket for its account.
 - **A reopened ticket keeps the run that closed it** (`resolved_run` or `superseded_run`), and a status a person set (anything but `open`, `resolved` and `superseded`) is no longer overwritten when the finding is seen again.
 - **A malformed ledger is refused with exit 2 and left unchanged.** A ledger that wasn't a JSON object of tickets crashed with a traceback, in one case after rewriting the ledger.
-- **The ledger is written through a new, uniquely named temporary file** and synced before it replaces the old one. A fixed `<ledger>.tmp` name truncated, or wrote through a link at, whatever was already there.
-- **A store holding a symbolic link is refused (exit 2).** The snapshot copy followed links, copying whatever they pointed at and looping on a link to a parent folder.
+- **The ledger is written through a new, uniquely named temporary file** and synced before it replaces the old one, keeping the old ledger's file mode. A fixed `<ledger>.tmp` name truncated, or wrote through a link at, whatever was already there.
+- **A store holding a symbolic link or a Windows junction is refused (exit 2).** The snapshot copy followed links, copying whatever they pointed at and looping on a link to a parent folder.
 - **`verify` reports a manifest whose `evidence` is not a list** as malformed instead of crashing with `TypeError` (also `report` and `tickets`).
 
 ## [0.3.0] - 2026-12-02

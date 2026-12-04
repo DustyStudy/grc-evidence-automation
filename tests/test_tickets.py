@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import stat
+import subprocess
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -188,7 +191,8 @@ def _cli(tmp_path, monkeypatch, problems, chain_checked=True, signatures=1, ledg
     monkeypatch.setattr(cli, "load_run", lambda p: (_run(1), [_ev({OWNED: WIDE})]))
     argv = ["tickets", str(tmp_path), "--key-id", "arn:k", "--owners", str(owners)]
     code = cli.main([*argv, "--ledger", str(ledger)])
-    assert seen["key_id"] == "arn:k"  # the signing key is pinned, never taken from the manifest
+    # The signing key is pinned, never taken from the manifest (when verification is reached).
+    assert seen.get("key_id", "arn:k") == "arn:k"
     return code, ledger.read_text(encoding="utf-8")
 
 
@@ -260,3 +264,29 @@ def test_cli_refuses_a_store_with_a_symlink(tmp_path, monkeypatch, capsys):
     code, ledger = _cli(tmp_path, monkeypatch, [])
     assert (code, ledger) == (2, '{"last_run": ""}')
     assert "link" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="directory junctions exist only on Windows")
+def test_cli_refuses_a_store_with_a_junction(tmp_path, monkeypatch, capsys):
+    # Release review v0.4.0: copytree recurses into junctions even with symlinks=True.
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.txt").write_text("x", encoding="utf-8")
+    subprocess.run(
+        ["cmd", "/c", "mklink", "/J", str(tmp_path / "j"), str(outside)],
+        check=True,
+        capture_output=True,
+    )
+    code, ledger = _cli(tmp_path, monkeypatch, [])
+    assert (code, ledger) == (2, '{"last_run": ""}')
+    assert "link" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
+def test_cli_keeps_the_ledger_file_mode(tmp_path, monkeypatch):
+    # Release review v0.4.0: the mkstemp file (0600) replaced a 0644 ledger.
+    ledger = tmp_path / "ledger.json"
+    ledger.write_text('{"last_run": ""}', encoding="utf-8")
+    ledger.chmod(0o644)
+    code, _ = _cli(tmp_path, monkeypatch, [])
+    assert code == 0 and stat.S_IMODE(ledger.stat().st_mode) == 0o644
