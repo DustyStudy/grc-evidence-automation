@@ -15,15 +15,15 @@ Status values: PASS, FAIL, OPEN (not yet run), BLOCKED (needs the owner), N/A.
 | R5 | Lambda package | `python scripts/build_lambda.py` exits 0 | PASS | Fresh clone at `907df09`, Windows, Py 3.12: build_lambda 0 |
 | R6 | Package build | `python -m build`, `twine check --strict`; installed wheel runs `coverage --check`; sdist holds no Terraform state, plans or secrets | PASS | Fresh clone at `907df09`, Windows, Py 3.12: build 0, twine --strict 0; wheel installed by hash reports 0.4.0 and passes coverage --check; sdist holds only LICENSE, PKG-INFO, README, pyproject, setup.cfg, src, tests |
 | R7 | Terraform | `terraform fmt -check -recursive` and `validate` for deploy/terraform, deploy/terraform/reader_role and examples/oidc-drift/terraform | PASS | fmt -check 0; validate 0 for deploy/terraform, reader_role, examples/oidc-drift/terraform |
-| R8 | CI on the release commit | Every job of ci.yml (Linux 3.11-3.13, Windows/macOS 3.11-3.12, build, fuzz, lock check, docs, Terraform) green | OPEN | CI on the final commit pending |
-| R9 | Security scans on the release commit | CodeQL, Security Scan (Gitleaks, Checkov, Trivy), Scorecard green; dependency review green on the PR; 0 open code-scanning, Dependabot and secret-scanning alerts | OPEN | `907df09`: CodeQL, Security Scan, Dependency Review green. 0 open code-scanning, Dependabot and secret-scanning alerts (checked at `d5a57ff`). Final commit pending |
+| R8 | CI on the release commit | Every job of ci.yml (Linux 3.11-3.13, Windows/macOS 3.11-3.12, build, fuzz, lock check, docs, Terraform) green | PASS | CI green on `4738cbd` (PR #74 head, code identical to `907df09`) and on `f0cd33a` (the merge commit, tagged `v0.4.0`) |
+| R9 | Security scans on the release commit | CodeQL, Security Scan (Gitleaks, Checkov, Trivy), Scorecard green; dependency review green on the PR; 0 open code-scanning, Dependabot and secret-scanning alerts | PASS | CodeQL, Security Scan, Dependency Review green on `4738cbd`; CodeQL, Security Scan, Scorecard green on `f0cd33a`. 0 open code-scanning, Dependabot and secret-scanning alerts on 2026-12-04 |
 | R10 | Independent review of the v0.3.0..RC diff | Every confirmed finding fixed with a regression test, or recorded below as accepted risk | PASS | F1-F15 below: 13 fixed with regression tests (fail before, pass after), 2 accepted |
 | R11 | `tickets` end to end | Verified runs give new / duplicate / resolved / reopened / triage events; a tampered or unsigned store gives exit 1 and an unchanged ledger | PASS (mocked); live before fixes | Unit tests for new, duplicate, resolved, superseded, reopened, triage and every refusal path; live end to end at `c17c473` before the review fixes (run 6) |
 | R12 | Version and changelog | `pyproject.toml` and `grcevidence.__version__` say 0.4.0; CHANGELOG has a dated `[0.4.0]` section | PASS | pyproject 0.4.0, `__version__` 0.4.0, CHANGELOG `[0.4.0] - 2026-12-03` with compare links |
 | R13 | README | Documents `tickets`, current test results, unrun or mocked checks marked | PASS | README tickets section and Development test summary updated |
 | R14 | Release gates | `release` environment requires reviewer DustyStudy, admins cannot bypass; tag rulesets active | PASS | gh api: `release` env reviewer DustyStudy, can_admins_bypass false; rulesets `Protect release tags`, `Restrict release tag creation`, `protect-default-branch` active |
-| R15 | Merge to main | Release PR merged | BLOCKED | Needs the owner's approval |
-| R16 | Publish | Tag `v0.4.0` pushed, release workflow approved and green, attestations verify | BLOCKED | Needs the owner's approval |
+| R15 | Merge to main | Release PR merged | PASS | PR #74 merged by the owner as `f0cd33a` |
+| R16 | Publish | Tag `v0.4.0` pushed, release workflow approved and green, attestations verify | PASS | Tag `v0.4.0` -> `f0cd33a` (on main); release run 47247893644 green, published 2026-12-04T02:00:13Z. `gh attestation verify --source-ref refs/tags/v0.4.0` passes for the Lambda zip, wheel, sdist and SBOM; certificates name `f0cd33a` and `release.yml@refs/tags/v0.4.0` |
 | R17 | AWS cleanup | No resources from this run left; earlier runs' pending KMS deletions listed | PASS | No AWS resources created in this run. Earlier runs' keys pending deletion: 6 Infrastructure test keys 2026-12-05, 2 stack keys 2026-12-09, 1 oidc-drift key 2026-12-10 (from the run records; SSO expired, not re-read today) |
 
 ## Findings
@@ -69,4 +69,4 @@ Reviews: Opus reviewer on v0.3.0..d5a57ff and again on 44d1df0; Codex (gpt-6.2-a
 
 ## Next step
 
-CI on the final commit of `release/v0.4.0` (draft PR #74). Then the owner: mark #74 ready and merge it, tag `v0.4.0` on the merge commit, approve the `release` environment, and verify the attestations (`gh attestation verify <file> --repo DustyStudy/grc-evidence-automation --source-ref refs/tags/v0.4.0`).
+None: v0.4.0 is released and every check above passes. Outside this release: earlier runs' KMS keys are pending deletion (2026-12-05, 12-09, 12-10); confirm they are gone after those dates.
