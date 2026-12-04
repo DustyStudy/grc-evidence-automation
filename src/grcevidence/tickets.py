@@ -79,6 +79,7 @@ def triage(
         raise ValueError(f"run {run_id} is older than {ledger['last_run']}, the ledger's last run")
     tickets = ledger.setdefault("tickets", {})
     seen: dict[tuple[str, str], str] = {}  # (role ARN, message) -> fingerprint seen in this run
+    fps: set[str] = set()
     complete: set[str] = set()  # accounts this run examined fully
     events = []
     # A run from a release that did not judge OIDC trusts proves nothing was fixed.
@@ -97,12 +98,13 @@ def triage(
             arn = attrs.get("arn", f"{ev.account}:{f.resource}")
             fp = fingerprint(arn, f.message, attrs.get("oidc_trusts"))
             seen[(arn, f.message)] = fp
+            fps.add(fp)  # every fingerprint seen, even when one role appears in two records
             old = tickets.get(fp)
             owner = owner_of(arn, owners)  # re-read each time, so a newly added owner applies
             route = {"owner": owner, "action": "terraform_pr" if owner else "triage"}
             if old and old["status"] == "open":
                 old.update(last_run=run_id, **route)
-                events.append({"event": "duplicate", "fingerprint": fp, **old})
+                events.append({**old, "event": "duplicate", "fingerprint": fp})
                 continue
             if old and old["status"] not in CLOSED:
                 continue  # a person set this status (accepted risk, closed): leave it
@@ -118,8 +120,7 @@ def triage(
                 "last_run": run_id,
                 **({"reopened_run": run_id} if old else {}),
             }
-            events.append({"event": "reopened" if old else "new", "fingerprint": fp, **tickets[fp]})
-    fps = set(seen.values())
+            events.append({**tickets[fp], "event": "reopened" if old else "new", "fingerprint": fp})
     for fp, t in tickets.items():
         if t["status"] == "open" and fp not in fps and t["account"] in complete:
             # The same finding on the same role under a changed trust is not a fix.
@@ -128,6 +129,6 @@ def triage(
                 t.update(status="superseded", superseded_run=run_id, superseded_by=now)
             else:
                 t.update(status="resolved", resolved_run=run_id)
-            events.append({"event": t["status"], "fingerprint": fp, **t})
+            events.append({**t, "event": t["status"], "fingerprint": fp})
     ledger["last_run"] = run_id
     return events

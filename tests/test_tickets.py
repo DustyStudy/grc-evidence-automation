@@ -173,7 +173,9 @@ def test_owner_lookup_is_case_sensitive_and_first_match_wins(tmp_path):
         load_owners(bad)
 
 
-def _cli(tmp_path, monkeypatch, problems, chain_checked=True, signatures=1, ledger_text=None):
+def _cli(
+    tmp_path, monkeypatch, problems, chain_checked=True, signatures=1, ledger_text=None, load=True
+):
     owners = tmp_path / "owners.yaml"
     owners.write_text("'arn:aws:iam::*:role/grc-oidc-canary': o/r\n", encoding="utf-8")
     ledger = tmp_path / "ledger.json"
@@ -188,7 +190,8 @@ def _cli(tmp_path, monkeypatch, problems, chain_checked=True, signatures=1, ledg
         )
 
     monkeypatch.setattr(cli, "verify_run", verify)
-    monkeypatch.setattr(cli, "load_run", lambda p: (_run(1), [_ev({OWNED: WIDE})]))
+    if load:
+        monkeypatch.setattr(cli, "load_run", lambda p: (_run(1), [_ev({OWNED: WIDE})]))
     argv = ["tickets", str(tmp_path), "--key-id", "arn:k", "--owners", str(owners)]
     code = cli.main([*argv, "--ledger", str(ledger)])
     # The signing key is pinned, never taken from the manifest (when verification is reached).
@@ -290,3 +293,31 @@ def test_cli_keeps_the_ledger_file_mode(tmp_path, monkeypatch):
     ledger.chmod(0o644)
     code, _ = _cli(tmp_path, monkeypatch, [])
     assert code == 0 and stat.S_IMODE(ledger.stat().st_mode) == 0o644
+
+
+def test_extra_fields_in_a_ticket_do_not_replace_the_event():
+    # Release review v0.4.0: an "event" key in a ticket overwrote the event name.
+    ledger: dict = {}
+    triage(_run(1), [_ev({OWNED: WIDE})], OWNERS, ledger)
+    next(iter(ledger["tickets"].values()))["event"] = None
+    (dup,) = triage(_run(2), [_ev({OWNED: WIDE})], OWNERS, ledger)
+    assert dup["event"] == "duplicate"
+
+
+def test_a_role_seen_twice_in_one_run_is_never_superseded_by_itself():
+    # Release review v0.4.0: two records for one role kept only the last fingerprint as seen.
+    ledger: dict = {}
+    events = triage(
+        _run(1), [_ev({OWNED: WIDE}), _ev({OWNED: "repo:DustyStudy/a*"})], OWNERS, ledger
+    )
+    assert _events(events) == ["new", "new"]
+    assert [t["status"] for t in ledger["tickets"].values()] == ["open", "open"]
+
+
+def test_cli_reports_malformed_signed_evidence_without_a_traceback(tmp_path, monkeypatch, capsys):
+    ev = _ev({OWNED: WIDE})
+    del ev.data["resources"][0]["id"]
+    monkeypatch.setattr(cli, "load_run", lambda p: (_run(1), [ev]))
+    code, ledger = _cli(tmp_path, monkeypatch, [], load=False)
+    assert (code, ledger) == (2, '{"last_run": ""}')
+    assert "error" in capsys.readouterr().err

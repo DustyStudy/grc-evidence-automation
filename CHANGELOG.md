@@ -19,6 +19,7 @@ These were found in the release review of `tickets` before it shipped; each has 
 - **A malformed ledger is refused with exit 2 and left unchanged.** A ledger that wasn't a JSON object of tickets crashed with a traceback, in one case after rewriting the ledger.
 - **The ledger is written through a new, uniquely named temporary file** and synced before it replaces the old one, keeping the old ledger's file mode. A fixed `<ledger>.tmp` name truncated, or wrote through a link at, whatever was already there.
 - **A store holding a symbolic link or a Windows junction is refused (exit 2).** The snapshot copy followed links, copying whatever they pointed at and looping on a link to a parent folder.
+- **Smaller `tickets` fixes.** A role reported by two records of one run (one account collected twice) could supersede its own new ticket; an `event` key in a ticket replaced the printed event; a malformed signed record (a resource without `id`, a non-string `tool_version`) gave a traceback instead of exit 2; the temporary file name no longer grows with the ledger's name.
 - **`verify` reports a manifest whose `evidence` is not a list** as malformed instead of crashing with `TypeError` (also `report` and `tickets`).
 
 ## [0.3.0] - 2026-12-02

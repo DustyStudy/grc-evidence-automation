@@ -359,7 +359,7 @@ def cmd_tickets(args: argparse.Namespace) -> int:
         events = triage(manifest, evidence, owners, ledger)
         # Replace, never truncate: a new, uniquely named file, so a failed write leaves the old
         # ledger whole and nothing already at a fixed temp name is written through.
-        fd, partial = tempfile.mkstemp(prefix=ledger_path.name + ".", dir=ledger_path.parent)
+        fd, partial = tempfile.mkstemp(prefix=".tickets-", dir=ledger_path.parent)
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write(json.dumps(ledger, indent=2, sort_keys=True) + "\n")
@@ -371,7 +371,7 @@ def cmd_tickets(args: argparse.Namespace) -> int:
         except BaseException:
             Path(partial).unlink(missing_ok=True)
             raise
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, KeyError, TypeError) as exc:  # also malformed signed evidence
         print(f"error: ledger {ledger_path}: {exc}", file=sys.stderr)
         return 2
     for e in events:
