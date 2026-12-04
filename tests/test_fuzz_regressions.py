@@ -92,6 +92,19 @@ def test_a_manifest_entry_that_is_not_an_object_is_reported(tmp_path):
     assert verify_run(run).problems
 
 
+@pytest.mark.parametrize("value", [None, 5, "x", {"file": "a.json"}])
+def test_a_manifest_whose_evidence_is_not_a_list_is_reported(tmp_path, value):
+    # Release review v0.4.0: "evidence": null raised TypeError in verify instead of a problem.
+    run = _run(tmp_path)
+    manifest = json.loads((run / "manifest.json").read_text(encoding="utf-8"))
+    manifest["evidence"] = value
+    (run / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    problems = verify_run(run).problems
+    assert problems and "manifest.json" in problems[0]
+    with pytest.raises(ValueError, match="malformed"):
+        load_run(run)
+
+
 def test_loading_a_damaged_run_raises_value_error(tmp_path):
     run = _run(tmp_path)
     next(p for p in run.glob("*.json") if p.name != "manifest.json").write_bytes(b"[]")

@@ -56,9 +56,12 @@ def _is_plain_filename(name: object) -> bool:
 def _read_manifest(run_dir: Path) -> RunManifest:
     """Load the manifest, turning any malformed content into ValueError."""
     try:
-        return RunManifest.from_dict(
+        manifest = RunManifest.from_dict(
             json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
         )
+        if not isinstance(manifest.evidence, list):
+            raise TypeError("evidence is not a list")
+        return manifest
     except (KeyError, TypeError, AttributeError, ValueError) as exc:
         raise ValueError(
             f"manifest.json is unreadable or malformed ({type(exc).__name__})"

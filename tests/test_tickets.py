@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import stat
+import subprocess
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -90,19 +93,55 @@ def test_a_duplicate_takes_an_owner_added_since():
     assert (dup["event"], dup["owner"], dup["action"]) == ("duplicate", "o/new", "terraform_pr")
 
 
-def test_a_changed_trust_is_a_new_ticket_and_resolves_the_old_one():
+def test_a_changed_trust_with_the_same_finding_supersedes_the_old_ticket():
+    # Release review v0.4.0: a widened trust marked the old ticket resolved, though not fixed.
     ledger: dict = {}
     triage(_run(1), [_ev({OWNED: WIDE})], OWNERS, ledger)
-    assert _events(triage(_run(2), [_ev({OWNED: "repo:DustyStudy/a*"})], OWNERS, ledger)) == [
-        "new",
-        "resolved",
+    events = triage(_run(2), [_ev({OWNED: "repo:DustyStudy/a*"})], OWNERS, ledger)
+    assert _events(events) == ["new", "superseded"]
+    new = next(e for e in events if e["event"] == "new")
+    old = next(t for t in ledger["tickets"].values() if t["status"] == "superseded")
+    assert old["superseded_by"] == new["fingerprint"] and "resolved_run" not in old
+    # The old trust coming back reopens the old ticket.
+    assert _events(triage(_run(3), [_ev({OWNED: WIDE})], OWNERS, ledger)) == [
+        "reopened",
+        "superseded",
     ]
+
+
+def test_a_reopened_ticket_keeps_the_run_that_resolved_it():
+    ledger: dict = {}
+    triage(_run(1), [_ev({OWNED: WIDE})], OWNERS, ledger)
+    triage(_run(2), [_ev({OWNED: None})], OWNERS, ledger)
+    triage(_run(3), [_ev({OWNED: WIDE})], OWNERS, ledger)
+    (t,) = ledger["tickets"].values()
+    assert (t["status"], t["resolved_run"], t["reopened_run"]) == (
+        "open",
+        _run(2).run_id,
+        _run(3).run_id,
+    )
+
+
+def test_a_status_set_by_a_person_is_left_alone():
+    ledger: dict = {}
+    triage(_run(1), [_ev({OWNED: WIDE})], OWNERS, ledger)
+    (t,) = ledger["tickets"].values()
+    t["status"] = "accepted_risk"
+    assert triage(_run(2), [_ev({OWNED: WIDE})], OWNERS, ledger) == []
+    assert triage(_run(3), [_ev({OWNED: None})], OWNERS, ledger) == []
+    assert t["status"] == "accepted_risk"
 
 
 @pytest.mark.parametrize(
     "evidence",
-    [[], [_ev({}, status=Status.ERROR)], [_ev({}, truncated=True)]],
-    ids=["no-iam-evidence", "collector-error", "truncated"],
+    [
+        [],
+        [_ev({}, status=Status.ERROR)],
+        [_ev({}, truncated=True)],
+        [_ev({}, status=Status.INFO)],
+        [_ev({}, status=Status.NOT_APPLICABLE)],
+    ],
+    ids=["no-iam-evidence", "collector-error", "truncated", "info", "not-applicable"],
 )
 def test_an_incomplete_run_resolves_nothing(evidence):
     ledger: dict = {}
@@ -134,11 +173,13 @@ def test_owner_lookup_is_case_sensitive_and_first_match_wins(tmp_path):
         load_owners(bad)
 
 
-def _cli(tmp_path, monkeypatch, problems, chain_checked=True, signatures=1):
+def _cli(
+    tmp_path, monkeypatch, problems, chain_checked=True, signatures=1, ledger_text=None, load=True
+):
     owners = tmp_path / "owners.yaml"
     owners.write_text("'arn:aws:iam::*:role/grc-oidc-canary': o/r\n", encoding="utf-8")
     ledger = tmp_path / "ledger.json"
-    ledger.write_text('{"last_run": ""}', encoding="utf-8")
+    ledger.write_text(ledger_text or '{"last_run": ""}', encoding="utf-8")
     seen = {}
 
     def verify(path, key_id):
@@ -149,10 +190,12 @@ def _cli(tmp_path, monkeypatch, problems, chain_checked=True, signatures=1):
         )
 
     monkeypatch.setattr(cli, "verify_run", verify)
-    monkeypatch.setattr(cli, "load_run", lambda p: (_run(1), [_ev({OWNED: WIDE})]))
+    if load:
+        monkeypatch.setattr(cli, "load_run", lambda p: (_run(1), [_ev({OWNED: WIDE})]))
     argv = ["tickets", str(tmp_path), "--key-id", "arn:k", "--owners", str(owners)]
     code = cli.main([*argv, "--ledger", str(ledger)])
-    assert seen["key_id"] == "arn:k"  # the signing key is pinned, never taken from the manifest
+    # The signing key is pinned, never taken from the manifest (when verification is reached).
+    assert seen.get("key_id", "arn:k") == "arn:k"
     return code, ledger.read_text(encoding="utf-8")
 
 
@@ -178,3 +221,103 @@ def test_cli_writes_the_ledger_for_verified_runs(tmp_path, monkeypatch, capsys):
     (ticket,) = json.loads(ledger)["tickets"].values()
     assert ticket["owner"] == "o/r" and ticket["action"] == "terraform_pr"
     assert "NEW" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[]",
+        "null",
+        '{"last_run": 5}',
+        '{"tickets": []}',
+        '{"tickets": {"a": "x"}}',
+        '{"tickets": {"a": {"status": "open", "account": "111111111111"}}}',
+    ],
+)
+def test_cli_refuses_a_malformed_ledger_and_leaves_it_unchanged(
+    tmp_path, monkeypatch, capsys, text
+):
+    # Release review v0.4.0: these raised a traceback, the last one after rewriting the ledger.
+    code, ledger = _cli(tmp_path, monkeypatch, [], ledger_text=text)
+    assert (code, ledger) == (2, text)
+    assert "ledger" in capsys.readouterr().err
+
+
+def test_cli_does_not_write_through_a_file_at_the_old_temp_name(tmp_path, monkeypatch):
+    # Release review v0.4.0: the fixed "<ledger>.tmp" name truncated whatever was there.
+    other = tmp_path / "ledger.json.tmp"
+    other.write_text("keep", encoding="utf-8")
+    code, _ = _cli(tmp_path, monkeypatch, [])
+    assert code == 0 and other.read_text(encoding="utf-8") == "keep"
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "ledger.json",
+        "ledger.json.tmp",
+        "owners.yaml",
+    ]
+
+
+def test_cli_refuses_a_store_with_a_symlink(tmp_path, monkeypatch, capsys):
+    # Release review v0.4.0: copytree followed links, copying whatever they pointed at.
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    try:
+        (tmp_path / "link").symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("creating symlinks needs a privilege here")
+    code, ledger = _cli(tmp_path, monkeypatch, [])
+    assert (code, ledger) == (2, '{"last_run": ""}')
+    assert "link" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="directory junctions exist only on Windows")
+def test_cli_refuses_a_store_with_a_junction(tmp_path, monkeypatch, capsys):
+    # Release review v0.4.0: copytree recurses into junctions even with symlinks=True.
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.txt").write_text("x", encoding="utf-8")
+    subprocess.run(
+        ["cmd", "/c", "mklink", "/J", str(tmp_path / "j"), str(outside)],
+        check=True,
+        capture_output=True,
+    )
+    code, ledger = _cli(tmp_path, monkeypatch, [])
+    assert (code, ledger) == (2, '{"last_run": ""}')
+    assert "link" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
+def test_cli_keeps_the_ledger_file_mode(tmp_path, monkeypatch):
+    # Release review v0.4.0: the mkstemp file (0600) replaced a 0644 ledger.
+    ledger = tmp_path / "ledger.json"
+    ledger.write_text('{"last_run": ""}', encoding="utf-8")
+    ledger.chmod(0o644)
+    code, _ = _cli(tmp_path, monkeypatch, [])
+    assert code == 0 and stat.S_IMODE(ledger.stat().st_mode) == 0o644
+
+
+def test_extra_fields_in_a_ticket_do_not_replace_the_event():
+    # Release review v0.4.0: an "event" key in a ticket overwrote the event name.
+    ledger: dict = {}
+    triage(_run(1), [_ev({OWNED: WIDE})], OWNERS, ledger)
+    next(iter(ledger["tickets"].values()))["event"] = None
+    (dup,) = triage(_run(2), [_ev({OWNED: WIDE})], OWNERS, ledger)
+    assert dup["event"] == "duplicate"
+
+
+def test_a_role_seen_twice_in_one_run_is_never_superseded_by_itself():
+    # Release review v0.4.0: two records for one role kept only the last fingerprint as seen.
+    ledger: dict = {}
+    events = triage(
+        _run(1), [_ev({OWNED: WIDE}), _ev({OWNED: "repo:DustyStudy/a*"})], OWNERS, ledger
+    )
+    assert _events(events) == ["new", "new"]
+    assert [t["status"] for t in ledger["tickets"].values()] == ["open", "open"]
+
+
+def test_cli_reports_malformed_signed_evidence_without_a_traceback(tmp_path, monkeypatch, capsys):
+    ev = _ev({OWNED: WIDE})
+    del ev.data["resources"][0]["id"]
+    monkeypatch.setattr(cli, "load_run", lambda p: (_run(1), [ev]))
+    code, ledger = _cli(tmp_path, monkeypatch, [], load=False)
+    assert (code, ledger) == (2, '{"last_run": ""}')
+    assert "error" in capsys.readouterr().err

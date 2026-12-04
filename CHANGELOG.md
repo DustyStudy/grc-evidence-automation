@@ -4,8 +4,23 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-03
+
+What was run live: `tickets` end to end at `126e4bc` and `c17c473` (docs/live-deployment-verification.md, run 6). The fixes below came from the release review after that run and are covered by unit tests only; they were not run live.
+
 ### Added
 - **`grc-evidence tickets` turns GitHub OIDC trust findings into tickets, by rules only.** It verifies every stored run (hashes, signatures against `--key-id`, chain) and tickets nothing if one fails. For the latest run it fingerprints each GitHub OIDC finding of `aws.iam_privileged_access` (role ARN, message, recorded `oidc_trusts`), looks the role up in an owners file (role ARN glob to repository) and updates a JSON ledger. An open fingerprint seen again is a duplicate. One missing from a run that examined the account completely is resolved. A role with no owner goes to triage. No model is called and no pull request is opened. [examples/oidc-drift](examples/oidc-drift/README.md) is a sandbox fixture for a live test. Run live end to end on 2026-12-02 and 2026-12-03 at `126e4bc` and `c17c473` (docs/live-deployment-verification.md, run 6): finding, owner routing, triage, duplicate, a refused tampered copy, the Terraform PR and closure.
+
+### Fixed
+These were found in the release review of `tickets` before it shipped; each has a regression test that failed before its fix.
+- **A changed trust no longer marks a finding resolved.** When a role's trust changed but the same finding remained (for example the wildcard was widened), the old ticket was marked `resolved`, though nothing was fixed. It is now `superseded`, with `superseded_by` naming the new fingerprint.
+- **Only a `pass` or `fail` record resolves tickets.** An `info` or `not_applicable` record of `aws.iam_privileged_access` with no findings resolved every open ticket for its account.
+- **A reopened ticket keeps the run that closed it** (`resolved_run` or `superseded_run`), and a status a person set (anything but `open`, `resolved` and `superseded`) is no longer overwritten when the finding is seen again.
+- **A malformed ledger is refused with exit 2 and left unchanged.** A ledger that wasn't a JSON object of tickets crashed with a traceback, in one case after rewriting the ledger.
+- **The ledger is written through a new, uniquely named temporary file** and synced before it replaces the old one, keeping the old ledger's file mode. A fixed `<ledger>.tmp` name truncated, or wrote through a link at, whatever was already there.
+- **A store holding a symbolic link or a Windows junction is refused (exit 2).** The snapshot copy followed links, copying whatever they pointed at and looping on a link to a parent folder.
+- **Smaller `tickets` fixes.** A role reported by two records of one run (one account collected twice) could supersede its own new ticket; an `event` key in a ticket replaced the printed event; a malformed signed record (a resource without `id`, a non-string `tool_version`) gave a traceback instead of exit 2; the temporary file name no longer grows with the ledger's name.
+- **`verify` reports a manifest whose `evidence` is not a list** as malformed instead of crashing with `TypeError` (also `report` and `tickets`).
 
 ## [0.3.0] - 2026-12-02
 
@@ -151,7 +166,8 @@ Actions the repository owner or an operator has to take; nothing in the code doe
 ### Security
 - Closed findings from a security scan (see the commit history for details).
 
-[Unreleased]: https://github.com/DustyStudy/grc-evidence-automation/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/DustyStudy/grc-evidence-automation/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/DustyStudy/grc-evidence-automation/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/DustyStudy/grc-evidence-automation/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/DustyStudy/grc-evidence-automation/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/DustyStudy/grc-evidence-automation/compare/v0.1.0...v0.1.1
