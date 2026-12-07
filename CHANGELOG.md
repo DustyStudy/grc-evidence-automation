@@ -4,6 +4,14 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-07
+
+What was run live: the CLI and the Lambda stack in AWS GovCloud (US) at `0b749fd` (docs/live-deployment-verification.md, run 7). The review follow-ups in `af45959` (no region at all is an error; an unreadable organization trail or a denied Identity Center instance gets a LOW finding) change error paths only and are covered by unit tests; they were not run live.
+
+### Changed
+- **No `regions` configured now means the session's region instead of `us-east-1`** (see Fixed). A setup that relied on the old default and runs with a different session region now collects from that region; set `regions` to keep `us-east-1`.
+- **`aws.iam_mfa` evidence in GovCloud:** `root_mfa_enabled` is `null`, and the new `root_access_keys_present` field carries the result.
+
 Found by the first GovCloud run (docs/live-deployment-verification.md, run 7).
 
 ### Fixed
@@ -174,7 +182,8 @@ Actions the repository owner or an operator has to take; nothing in the code doe
 ### Security
 - Closed findings from a security scan (see the commit history for details).
 
-[Unreleased]: https://github.com/DustyStudy/grc-evidence-automation/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/DustyStudy/grc-evidence-automation/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/DustyStudy/grc-evidence-automation/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/DustyStudy/grc-evidence-automation/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/DustyStudy/grc-evidence-automation/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/DustyStudy/grc-evidence-automation/compare/v0.1.1...v0.2.0
