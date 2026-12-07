@@ -290,7 +290,7 @@ pytest --cov=grcevidence
 terraform -chdir=deploy/terraform fmt -check -recursive
 ```
 
-Latest results (0.4.0 release, run on `release/v0.4.0` at `907df09`; the `v0.4.0` tag differs only in docs; details in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md)): from a fresh clone on Windows with Python 3.12, ruff, mypy, 676 tests (2 platform skips) at 98% coverage, the crosswalk and generated-doc checks, the Lambda build, sdist/wheel build with `twine check` and an installed-wheel smoke test, and `terraform validate` on both modules and the example all pass. CI runs the same on Linux, macOS and Windows. The `tickets` fixes made in the release review are unit-tested only; `tickets` itself was run live before them (run 6). Not run for this release: a live deployment of the collector stack (last live: 0.3.0, run 5).
+Latest results (0.5.0 release, run on `release/v0.5.0` at `bbc4ab5`; details in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md)): from a fresh clone on Windows with Python 3.12, ruff, mypy, 700 tests (2 platform skips) at 98% coverage, the crosswalk and generated-doc checks, the Lambda build, sdist/wheel build with `twine check` and an installed-wheel version check, and `terraform validate` on both modules and the example all pass. CI runs the same on Linux, macOS and Windows. Live for this release: the CLI and the Lambda stack in AWS GovCloud (US) at `0b749fd` (run 7); the release-review fixes after it change error paths only and are unit-tested, not run live.
 
 Regenerate docs after changing collectors or the crosswalk:
 

@@ -1,72 +1,63 @@
-# Release checklist: v0.4.0
+# Release checklist: v0.5.0
 
-Release branch: `release/v0.4.0`, cut from `main` at `d5a57ff`.
-Scope: everything under "Unreleased" in CHANGELOG.md since v0.3.0 (`ff4488d`): the `grc-evidence tickets` command (#71), the `examples/oidc-drift` fixture (#71, #72) and live run 6 docs (#73).
-Supported environments (README, CONTRIBUTING, CI): Python 3.11 to 3.13 on Linux; 3.11 and 3.12 on Windows and macOS; Terraform AWS provider 6.74.0; Lambda (Python 3.12) built by `scripts/build_lambda.py`.
+Release branch: `release/v0.5.0`, cut from `main` at `12fd613`.
+Scope: everything since v0.4.0 (`f0cd33a`): the GovCloud fixes and live run 7 (#78), GitHub Actions bumps (#77) and the fixes from this release's review.
+Supported environments (README, CONTRIBUTING, CI): Python 3.11 to 3.13 on Linux; 3.11 and 3.12 on Windows and macOS; Terraform AWS provider 6.x; Lambda (Python 3.12) built by `scripts/build_lambda.py`.
 
 Status values: PASS, FAIL, OPEN (not yet run), BLOCKED (needs the owner), N/A.
 
 | # | Check | Expected outcome | Status | Evidence / blocker |
 |---|---|---|---|---|
-| R1 | Lint and format | `ruff check` and `ruff format --check` on src, tests, fuzz, scripts exit 0 | PASS | Fresh clone at `907df09`, Windows, Py 3.12: ruff check 0, ruff format --check 0 |
-| R2 | Types | `mypy src` exits 0 | PASS | Fresh clone at `907df09`, Windows, Py 3.12: mypy 0 (34 files) |
-| R3 | Unit and integration tests | `pytest --cov-fail-under=90` passes, Windows / Python 3.12, fresh venv from the hash-locked dev requirements | PASS | Fresh clone at `907df09`, Windows, Py 3.12: 676 passed, 2 skipped (POSIX-only symlink and file-mode tests), coverage 98%. Baseline at `d5a57ff`: 657 passed, 98% |
-| R4 | Crosswalk and generated docs | `grc-evidence coverage --check` exits 0; `docs/coverage.md` and `docs/collectors.md` match the generators | PASS | Fresh clone at `907df09`, Windows, Py 3.12: coverage --check 0; docs match (CRLF-insensitive on Windows; byte check in CI) |
-| R5 | Lambda package | `python scripts/build_lambda.py` exits 0 | PASS | Fresh clone at `907df09`, Windows, Py 3.12: build_lambda 0 |
-| R6 | Package build | `python -m build`, `twine check --strict`; installed wheel runs `coverage --check`; sdist holds no Terraform state, plans or secrets | PASS | Fresh clone at `907df09`, Windows, Py 3.12: build 0, twine --strict 0; wheel installed by hash reports 0.4.0 and passes coverage --check; sdist holds only LICENSE, PKG-INFO, README, pyproject, setup.cfg, src, tests |
-| R7 | Terraform | `terraform fmt -check -recursive` and `validate` for deploy/terraform, deploy/terraform/reader_role and examples/oidc-drift/terraform | PASS | fmt -check 0; validate 0 for deploy/terraform, reader_role, examples/oidc-drift/terraform |
-| R8 | CI on the release commit | Every job of ci.yml (Linux 3.11-3.13, Windows/macOS 3.11-3.12, build, fuzz, lock check, docs, Terraform) green | PASS | CI green on `4738cbd` (PR #74 head, code identical to `907df09`) and on `f0cd33a` (the merge commit, tagged `v0.4.0`) |
-| R9 | Security scans on the release commit | CodeQL, Security Scan (Gitleaks, Checkov, Trivy), Scorecard green; dependency review green on the PR; 0 open code-scanning, Dependabot and secret-scanning alerts | PASS | CodeQL, Security Scan, Dependency Review green on `4738cbd`; CodeQL, Security Scan, Scorecard green on `f0cd33a`. 0 open code-scanning, Dependabot and secret-scanning alerts on 2026-12-04 |
-| R10 | Independent review of the v0.3.0..RC diff | Every confirmed finding fixed with a regression test, or recorded below as accepted risk | PASS | F1-F15 below: 13 fixed with regression tests (fail before, pass after), 2 accepted |
-| R11 | `tickets` end to end | Verified runs give new / duplicate / resolved / reopened / triage events; a tampered or unsigned store gives exit 1 and an unchanged ledger | PASS (mocked); live before fixes | Unit tests for new, duplicate, resolved, superseded, reopened, triage and every refusal path; live end to end at `c17c473` before the review fixes (run 6) |
-| R12 | Version and changelog | `pyproject.toml` and `grcevidence.__version__` say 0.4.0; CHANGELOG has a dated `[0.4.0]` section | PASS | pyproject 0.4.0, `__version__` 0.4.0, CHANGELOG `[0.4.0] - 2026-12-03` with compare links |
-| R13 | README | Documents `tickets`, current test results, unrun or mocked checks marked | PASS | README tickets section and Development test summary updated |
-| R14 | Release gates | `release` environment requires reviewer DustyStudy, admins cannot bypass; tag rulesets active | PASS | gh api: `release` env reviewer DustyStudy, can_admins_bypass false; rulesets `Protect release tags`, `Restrict release tag creation`, `protect-default-branch` active |
-| R15 | Merge to main | Release PR merged | PASS | PR #74 merged by the owner as `f0cd33a` |
-| R16 | Publish | Tag `v0.4.0` pushed, release workflow approved and green, attestations verify | PASS | Tag `v0.4.0` -> `f0cd33a` (on main); release run 47247893644 green, published 2026-12-04T02:00:13Z. `gh attestation verify --source-ref refs/tags/v0.4.0` passes for the Lambda zip, wheel, sdist and SBOM; certificates name `f0cd33a` and `release.yml@refs/tags/v0.4.0` |
-| R17 | AWS cleanup | No resources from this run left; earlier runs' pending KMS deletions listed | PASS | No AWS resources created in this run. Earlier runs' keys pending deletion: 6 Infrastructure test keys 2026-12-05, 2 stack keys 2026-12-09, 1 oidc-drift key 2026-12-10 (from the run records; SSO expired, not re-read today) |
+| R1 | Lint and format | `ruff check` and `ruff format --check` on src, tests, fuzz, scripts exit 0 | PASS | Fresh clone at `bbc4ab5`, Windows, Py 3.12: ruff check 0, ruff format --check 0 |
+| R2 | Types | `mypy src` exits 0 | PASS | Fresh clone at `bbc4ab5`, Windows, Py 3.12: mypy 0 (34 files) |
+| R3 | Unit and integration tests | `pytest --cov-fail-under=90` passes, Windows / Python 3.12, fresh venv from the hash-locked dev requirements | PASS | Fresh clone at `bbc4ab5`, Windows, Py 3.12: 700 passed, 2 skipped (POSIX-only symlink and file-mode tests), coverage 98%. Baseline v0.4.0: 676 passed, 98% |
+| R4 | Crosswalk and generated docs | `grc-evidence coverage --check` exits 0; `docs/coverage.md` and `docs/collectors.md` match the generators | PASS | Fresh clone at `bbc4ab5`, Windows, Py 3.12: coverage --check 0; docs match (CRLF-insensitive on Windows; byte check in CI) |
+| R5 | Lambda package | `python scripts/build_lambda.py` exits 0 | PASS | Fresh clone at `bbc4ab5`, Windows, Py 3.12: build_lambda 0 |
+| R6 | Package build | `python -m build`, `twine check --strict`; the installed wheel reports 0.5.0; sdist holds no Terraform state, plans or secrets | PASS | Fresh clone at `bbc4ab5`, Windows, Py 3.12: build 0, twine --strict PASSED for wheel and sdist; the wheel installed in a clean venv reports 0.5.0; no Terraform state, plans or env files in the sdist |
+| R7 | Terraform | `terraform fmt -check -recursive` and `validate` for deploy/terraform, deploy/terraform/reader_role and examples/oidc-drift/terraform | PASS | fmt -check 0; validate "Success!" for all three at `bbc4ab5` |
+| R8 | CI on the release commit | Every ci.yml job green | OPEN | |
+| R9 | Security scans on the release commit | CodeQL, Security Scan, Scorecard green; dependency review green on the PR; 0 open code-scanning, Dependabot and secret-scanning alerts | OPEN | 0 open code-scanning, Dependabot and secret-scanning alerts on 2026-12-07 |
+| R10 | Independent review of the v0.4.0..RC diff | Every confirmed finding fixed with a regression test, or recorded below as accepted risk | PASS | F1-F10 below, all fixed with regression tests |
+| R11 | GovCloud live | CLI and Lambda stack run in `aws-us-gov` with FIPS | PASS (at `0b749fd`) | docs/live-deployment-verification.md run 7. The review fixes (F1-F10) are unit-tested only |
+| R12 | Version and changelog | `pyproject.toml` and `grcevidence.__version__` say 0.5.0; CHANGELOG has a dated `[0.5.0]` section | PASS | pyproject 0.5.0, `__version__` 0.5.0, CHANGELOG `[0.5.0] - 2026-12-07` with compare links |
+| R13 | README | Documents the region default, GovCloud behaviour, `identity_center_admin_account_ids`, current test results | PASS | GovCloud paragraph under FIPS endpoints, parameters example, Development results |
+| R14 | Release gates | `release` environment requires reviewer DustyStudy, admins cannot bypass; tag rulesets active | PASS | gh api 2026-12-07: reviewer DustyStudy, can_admins_bypass false; `Protect release tags`, `Restrict release tag creation`, `protect-default-branch` active |
+| R15 | Merge to main | Release PR merged | BLOCKED | Owner merges |
+| R16 | Publish | Tag `v0.5.0` pushed, release workflow approved and green, attestations verify | BLOCKED | Owner tags and approves the `release` environment |
+| R17 | AWS cleanup | Run 7 stack destroyed | BLOCKED | Object Lock holds the evidence until 2026-12-08T16:34Z; then empty versions, `state rm` the two `prevent_destroy` keys, destroy, schedule key deletion |
 
 ## Findings
 
-Reviews: Opus reviewer on v0.3.0..d5a57ff and again on 44d1df0; Codex (gpt-6.2-astra) on v0.3.0..d5a57ff and a confirmation pass on d5a57ff..d63dc38. Every fix has a regression test that failed on the code before it (run with `git stash -- src`) and passes after.
+Reviews: Opus reviewer on PR 78 (before merge), Codex (gpt-6.2-astra) release review on v0.4.0..12fd613, Opus confirmation pass on 0b740a8..1d9d2ef (the Codex confirmation pass stopped at the plan's usage limit before a verdict). Every fix has a regression test in `tests/test_govcloud_live.py`; the new tests fail on the code before the fix (18 of 21 failed with `git stash -- src` at the F4-F10 fixes).
 
 | ID | Source | Severity | Summary | Status | Evidence |
 |---|---|---|---|---|---|
-| F1 | Opus, Codex | Medium | Malformed ledger (`[]`, `null`, wrong types, ticket missing fields) gave a traceback, once after rewriting the ledger | Fixed `44d1df0` | `test_cli_refuses_a_malformed_ledger_and_leaves_it_unchanged` (6 cases) |
-| F2 | Codex | Medium | `info` / `not_applicable` IAM record resolved every open ticket of the account | Fixed `44d1df0` | `test_an_incomplete_run_resolves_nothing[info,not-applicable]` |
-| F3 | Codex, Opus | Medium | Fixed `<ledger>.tmp` name truncated / wrote through an existing file; no fsync | Fixed `44d1df0` | `test_cli_does_not_write_through_a_file_at_the_old_temp_name` |
-| F4 | Codex, Opus | Medium | `copytree` followed symlinks (and junctions) out of the store | Fixed `44d1df0`, `d63dc38` | `test_cli_refuses_a_store_with_a_symlink` (Linux CI), `..._with_a_junction` (Windows) |
-| F5 | Codex | Medium | Manifest `evidence` not a list crashed `verify_run` with `TypeError` | Fixed `44d1df0` | `test_a_manifest_whose_evidence_is_not_a_list_is_reported` (4 cases) |
-| F6 | Opus | Low-Medium | A changed trust with the same finding marked the old ticket `resolved` | Fixed `44d1df0` (new `superseded` state) | `test_a_changed_trust_with_the_same_finding_supersedes_the_old_ticket` |
-| F7 | Opus | Low | Reopen dropped `resolved_run` | Fixed `44d1df0` | `test_a_reopened_ticket_keeps_the_run_that_resolved_it` |
-| F8 | Opus | Low | A person-set status was overwritten with `open` | Fixed `44d1df0` | `test_a_status_set_by_a_person_is_left_alone` |
-| F9 | Opus | Low | Credential / `kms:Verify` failure printed as tampering | Accepted, documented | README exit-code row says exit 1 includes "signature couldn't be checked" |
-| F10 | Opus (re-review) | Low | Ledger mode reset to 0600 by `mkstemp` | Fixed `d63dc38` | `test_cli_keeps_the_ledger_file_mode` (POSIX CI) |
-| F11 | Codex (confirm) | Low | One role in two records superseded its own new ticket | Fixed `907df09` | `test_a_role_seen_twice_in_one_run_is_never_superseded_by_itself` |
-| F12 | Codex (confirm) | Low | An `event` key in a ticket replaced the event name, then crashed printing | Fixed `907df09` | `test_extra_fields_in_a_ticket_do_not_replace_the_event` |
-| F13 | Codex (confirm) | Low | Malformed signed evidence (`id` missing, `tool_version` null) gave a traceback | Fixed `907df09` | `test_cli_reports_malformed_signed_evidence_without_a_traceback` |
-| F14 | Codex (confirm) | Low | Temp prefix grew with the ledger name (255-byte limit) | Fixed `907df09` | constant `.tickets-` prefix |
-| F15 | Opus | Info | Example placeholders use `arn:aws:` | Accepted | Placeholders; README tells the reader to set the partition; Terraform uses `data.aws_partition` |
+| F1 | Opus (PR 78) | Medium | With no region at all, the run fell back to `us-east-1` | Fixed `af45959`, `1d9d2ef` | `test_no_region_anywhere_is_an_error_not_us_east_1`, `test_no_region_makes_no_sts_call` |
+| F2 | Opus (PR 78) | Low | An unreadable organization trail made the whole CloudTrail record an error | Fixed `af45959` | `test_cloudtrail_unreadable_org_trail_is_a_finding_not_a_pass` |
+| F3 | Opus (PR 78), Codex | High | A delegated administrator denied `sso:ListPermissionSets` reported `not_applicable` | Fixed `1d9d2ef`: `not_applicable` only outside the new `identity_center_admin_account_ids` | `test_identity_center_denials_that_could_hide_evidence_are_errors` (4 cases) |
+| F4 | Codex | High | GovCloud root passed when `AccountAccessKeysPresent` was missing | Fixed `1d9d2ef` | `test_govcloud_root_without_a_readable_key_count_is_an_error` (2 cases) |
+| F5 | Codex | Medium | STS ran before region resolution and could go to a global host | Fixed `1d9d2ef`, `bbc4ab5` | `test_sts_goes_to_the_first_configured_region`, `test_sts_region_stays_in_the_collection_partition` |
+| F6 | Codex | Medium | Throttling on another account's trail set logging off and added a HIGH "stopped" finding | Fixed `1d9d2ef` | `test_cloudtrail_throttled_org_trail_is_an_error`, `..._is_a_finding_not_a_pass` |
+| F7 | Codex | Medium | A skipped instance plus an empty one reported "no permission sets" and dropped the denial | Fixed `1d9d2ef` | skipped owners kept in `administered_from`; summary qualified |
+| F8 | Codex | Low | Test fixture held real account IDs | Fixed `1d9d2ef` | synthetic IDs |
+| F9 | Codex | Low | Run 7 doc said every collector reached its FIPS endpoint | Fixed `1d9d2ef` | wording |
+| F10 | Opus (confirmation) | Low | STS in the first collection region broke commercial runs whose first region has no STS FIPS host | Fixed `bbc4ab5`: STS in the session region when it shares the partition | `test_sts_region_stays_in_the_collection_partition` (3 cases) |
 
 ### Residual risks for the owner
 
-- **Concurrent `tickets` runs on one ledger** can lose one run's changes (no lock). Documented: run one at a time per ledger. A lock was not added: it adds stale-lock handling for a single-operator CLI.
-- **A link created inside the store while it is being copied** (between the hook's check and the copy of that entry) can still be followed on Windows (junction). Anything copied must still pass the signed hash and chain checks, so this can't forge tickets.
-- **The input path itself** may be a link; it is the operator's own argument and is followed on purpose.
-- **The ledger is unsigned**, as documented since #71.
+- **Identity Center in a member account is an `error` until `identity_center_admin_account_ids` is set.** That is deliberate: without the list the tool can't tell a member from a misconfigured delegated administrator.
+- **The review fixes were not run live.** Run 7 ran `0b749fd`; F3-F10 change error paths and are covered by unit tests.
 
 ## Decisions
 
-- Version 0.4.0, not 0.3.1: `tickets` is a new command (Keep a Changelog "Added").
-- `superseded` is a new ticket state rather than a README caveat, so the ledger never claims a fix that didn't happen. The feature is unreleased, so no stored ledgers change meaning.
-- Generated-doc checks on Windows compare with `--strip-trailing-cr`: CLI stdout on Windows uses CRLF; the CI check on Linux compares bytes.
-- Local wheel smoke installs the built wheel through a hash-pinned requirement file (the session's supply-chain guard blocks an unpinned local install).
+- Version 0.5.0, not 0.4.1: the default region changes, `aws.iam_mfa` evidence in GovCloud changes shape, and there is a new parameter (minor releases below 1.0 may change behaviour and the evidence schema).
+- Codex's F3 fix (error unless declared) was taken over the PR 78 reviewer's suggestion (a LOW finding on `not_applicable`), because a `not_applicable` record must not hide missing evidence.
 
 ## Mocked or not run live
 
-- The review fixes (F1-F14) are covered by unit tests with `verify_run` / `load_run` mocked in the CLI tests; they were not run against AWS. `tickets` itself ran live at `126e4bc` and `c17c473` (docs/live-deployment-verification.md, run 6); the logic changed since then is the ledger write, link refusal, the `superseded` state and status handling.
-- Symlink and file-mode tests skip on Windows and run on Linux/macOS CI; the junction test runs only on Windows.
+- F1-F10 are covered by unit tests with stub clients; not run against AWS.
+- Symlink and file-mode tests skip on Windows and run on Linux/macOS CI.
 
 ## Next step
 
-None: v0.4.0 is released and every check above passes. Outside this release: earlier runs' KMS keys are pending deletion (2026-12-05, 12-09, 12-10); confirm they are gone after those dates.
+CI on the release PR, then the owner merges, tags `v0.5.0` and approves the `release` environment.
