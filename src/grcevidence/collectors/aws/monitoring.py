@@ -22,7 +22,9 @@ class CloudTrail(Collector):
 
     def collect(self, ctx: Context) -> Result:
         ct = ctx.client("cloudtrail")
-        trails = ct.describe_trails(includeShadowTrails=False).get("trailList", [])
+        # Shadow trails include an organization trail seen from a member account and
+        # multi-region trails homed in another region; both log this account.
+        trails = ct.describe_trails(includeShadowTrails=True).get("trailList", [])
         findings: list[Finding] = []
         details: list[dict[str, Any]] = []
         resources: list[dict[str, Any]] = []

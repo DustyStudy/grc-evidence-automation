@@ -94,10 +94,21 @@ class IdentityCenter(Collector):
         assignments: list[dict[str, Any]] = []
         findings: list[Finding] = []
         truncated = False
+        elsewhere: list[str] = []  # owner accounts of instances this account cannot administer
         for inst in instances:
             ids = {"InstanceArn": inst["InstanceArn"]}
             names: dict[str, str | None] = {}
-            listed = paginate(sso, "list_permission_sets", "PermissionSets", limit, **ids)
+            try:
+                listed = paginate(sso, "list_permission_sets", "PermissionSets", limit, **ids)
+            except ClientError as e:
+                # A member account sees the organization's instance but only its management
+                # account or delegated administrator may read it (seen live in GovCloud).
+                owner = inst.get("OwnerAccountId")
+                code = e.response.get("Error", {}).get("Code")
+                if code != "AccessDeniedException" or not owner or owner == ctx.account:
+                    raise
+                elsewhere.append(owner)
+                continue
             truncated |= listed.truncated
             for ps_arn in listed:
                 if len(sets) + len(assignments) >= limit:  # one shared population cap
@@ -177,6 +188,16 @@ class IdentityCenter(Collector):
                                 principal_resolved=names[key] is not None,
                             )
                         )
+        if elsewhere and len(elsewhere) == len(instances):
+            return Result(
+                summary=(
+                    "IAM Identity Center is administered from account "
+                    f"{', '.join(sorted(set(elsewhere)))}; collect evidence there or from its "
+                    "delegated administrator"
+                ),
+                data={"instances": len(instances), "administered_from": sorted(set(elsewhere))},
+                status=Status.NOT_APPLICABLE,
+            )
         if not sets:
             return Result(
                 summary="IAM Identity Center has no permission sets",
@@ -196,6 +217,7 @@ class IdentityCenter(Collector):
             data={
                 "instances": len(instances),
                 "admin_permission_sets": admin_sets,
+                "administered_from": sorted(set(elsewhere)),
                 "resources": sets + assignments,
                 "limitations": LIMITATIONS,
             },
