@@ -13,6 +13,10 @@ from grcevidence.models import Finding, Severity
 _PROTOCOLS = {"tcp": "tcp", "6": "tcp", "udp": "udp", "17": "udp"}
 
 
+# Errors that mean "this account may not read that trail", not "the check failed".
+_UNREADABLE = {"AccessDeniedException", "AccessDenied", "TrailNotFoundException"}
+
+
 @register
 class CloudTrail(Collector):
     id = "aws.cloudtrail"
@@ -32,13 +36,15 @@ class CloudTrail(Collector):
         for t in trails:
             home = t.get("HomeRegion", ctx.region)
             regional = ctx.client("cloudtrail", home)
+            logging_on: bool | None
             try:
                 logging_on = bool(regional.get_trail_status(Name=t["TrailARN"]).get("IsLogging"))
-            except ClientError:
-                if t["TrailARN"].split(":")[4] == ctx.account:
-                    raise  # this account's own trail: a failed read is a collection error
+            except ClientError as exc:
+                code = exc.response.get("Error", {}).get("Code")
+                if t["TrailARN"].split(":")[4] == ctx.account or code not in _UNREADABLE:
+                    raise  # own trail, throttling or an outage: a collection error
                 # another account's trail (an organization trail): unknown, so never counted
-                logging_on = False
+                logging_on = None
                 findings.append(
                     Finding(
                         t["Name"], "Trail status could not be read from this account", Severity.LOW
@@ -57,7 +63,7 @@ class CloudTrail(Collector):
                     "s3_bucket": t.get("S3BucketName"),
                 }
             )
-            if not logging_on:
+            if logging_on is False:
                 findings.append(
                     Finding(t["Name"], "Trail exists but logging is stopped", Severity.HIGH)
                 )
@@ -71,7 +77,7 @@ class CloudTrail(Collector):
                 resource(
                     t["Name"],
                     "AWS::CloudTrail::Trail",
-                    logging_on and validation,
+                    bool(logging_on) and validation,
                     multi_region=multi,
                     logging=logging_on,
                     log_file_validation=validation,

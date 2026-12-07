@@ -6,7 +6,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [0.5.0] - 2026-12-07
 
-What was run live: the CLI and the Lambda stack in AWS GovCloud (US) at `0b749fd` (docs/live-deployment-verification.md, run 7). The review follow-ups in `af45959` (no region at all is an error; an unreadable organization trail or a denied Identity Center instance gets a LOW finding) change error paths only and are covered by unit tests; they were not run live.
+What was run live: the CLI and the Lambda stack in AWS GovCloud (US) at `0b749fd` (docs/live-deployment-verification.md, run 7). The review follow-ups in `af45959` and the release-review fixes (no region at all is an error before any STS call; STS in the first region; stricter handling of an unreadable organization trail, a missing root key count and Identity Center denials) change error paths only and are covered by unit tests; they were not run live.
 
 ### Changed
 - **No `regions` configured now means the session's region instead of `us-east-1`** (see Fixed). A setup that relied on the old default and runs with a different session region now collects from that region; set `regions` to keep `us-east-1`.
@@ -15,10 +15,10 @@ What was run live: the CLI and the Lambda stack in AWS GovCloud (US) at `0b749fd
 Found by the first GovCloud run (docs/live-deployment-verification.md, run 7).
 
 ### Fixed
-- **No `regions` configured now means the session's region, not `us-east-1`.** A GovCloud run that left out `regions` (the Lambda with the default `collector_config = {}` included) sent its credentials to the commercial partition, and every regional collector failed. With no session region either, the account gets an error record naming the fix instead of a guess.
-- **`aws.cloudtrail` counts an organization trail from a member account**, and multi-region trails homed in another region (shadow trails). Before, a member account covered only by the organization trail failed with "no logging multi-region trail". Another account's trail whose status can't be read is never counted, and gets a LOW finding.
-- **`aws.iam_mfa` in GovCloud judges the root user by its access keys.** The GovCloud root user can't sign in to the console or hold MFA, so "root MFA disabled" was a critical finding no one could fix. Root access keys are critical there instead; `root_mfa_enabled` is `null`.
-- **`aws.identity_center` in a member account is `not_applicable`, not `error`,** when access to the organization's instance is denied, and names the owning account. A LOW finding says that in the delegated administrator account the same denial means the reader role is missing `sso:ListPermissionSets`.
+- **No `regions` configured now means the session's region, not `us-east-1`.** A GovCloud run that left out `regions` (the Lambda with the default `collector_config = {}` included) sent its credentials to the commercial partition, and every regional collector failed. With no session region either, the account gets an error record naming the fix, before any STS call. STS (the caller check and role assumption) goes to the first configured region, never a global host.
+- **`aws.cloudtrail` counts an organization trail from a member account**, and multi-region trails homed in another region (shadow trails). Before, a member account covered only by the organization trail failed with "no logging multi-region trail". Another account's trail that this account may not read is counted as neither logging nor stopped and gets a LOW finding; throttling or any other error on it is an `error`.
+- **`aws.iam_mfa` in GovCloud judges the root user by its access keys.** The GovCloud root user can't sign in to the console or hold MFA, so "root MFA disabled" was a critical finding no one could fix. Root access keys are critical there instead; `root_mfa_enabled` is `null`. A summary without a readable key count is an `error`, never a pass.
+- **`aws.identity_center` in a member account can be `not_applicable` instead of `error`.** A member account sees the organization's instance but is denied reading it. List the management and delegated administrator accounts in the new `parameters.identity_center_admin_account_ids`, and any other account's denial is `not_applicable`, naming the owning account. Without the list, or in a listed account, a denial stays an `error`: the account could be the administrator with a misconfigured reader role. (Run 7 ran an earlier version that skipped the denial without the list; the release review changed it.)
 
 ## [0.4.0] - 2026-12-03
 

@@ -102,21 +102,16 @@ class IdentityCenter(Collector):
                 listed = paginate(sso, "list_permission_sets", "PermissionSets", limit, **ids)
             except ClientError as e:
                 # A member account sees the organization's instance but only its management
-                # account or delegated administrator may read it (seen live in GovCloud).
+                # account or delegated administrator may read it (seen live in GovCloud). Only
+                # a declared non-admin account skips it: an administrator's denial is an error.
                 owner = inst.get("OwnerAccountId")
                 code = e.response.get("Error", {}).get("Code")
-                if code != "AccessDeniedException" or not owner or owner == ctx.account:
+                admins = ctx.params.identity_center_admin_account_ids
+                if code != "AccessDeniedException" or not owner or not admins:
+                    raise
+                if ctx.account in admins or owner == ctx.account:
                     raise
                 elsewhere.append(owner)
-                findings.append(
-                    Finding(
-                        inst["InstanceArn"],
-                        f"Access denied to the IAM Identity Center instance of account {owner}: "
-                        "expected in a member account; if this account is its delegated "
-                        "administrator, the reader role lacks sso:ListPermissionSets",
-                        Severity.LOW,
-                    )
-                )
                 continue
             truncated |= listed.truncated
             for ps_arn in listed:
@@ -201,17 +196,30 @@ class IdentityCenter(Collector):
             return Result(
                 summary=(
                     "IAM Identity Center is administered from account "
-                    f"{', '.join(sorted(set(elsewhere)))} (access denied here); collect evidence "
-                    "there or from its delegated administrator"
+                    f"{', '.join(sorted(set(elsewhere)))}; this account is not in "
+                    "parameters.identity_center_admin_account_ids"
                 ),
-                findings=findings,
-                data={"instances": len(instances), "administered_from": sorted(set(elsewhere))},
+                data={
+                    "instances": len(instances),
+                    "administered_from": sorted(set(elsewhere)),
+                    "identity_center_admin_account_ids": list(
+                        ctx.params.identity_center_admin_account_ids
+                    ),
+                },
                 status=Status.NOT_APPLICABLE,
             )
         if not sets:
             return Result(
-                summary="IAM Identity Center has no permission sets",
-                data={"instances": len(instances), "resources": []},
+                summary="IAM Identity Center has no permission sets"
+                + (" in the instances this account administers" if elsewhere else ""),
+                data={
+                    "instances": len(instances),
+                    "administered_from": sorted(set(elsewhere)),
+                    "identity_center_admin_account_ids": list(
+                        ctx.params.identity_center_admin_account_ids
+                    ),
+                    "resources": [],
+                },
                 status=Status.NOT_APPLICABLE,
                 truncated_at=limit if truncated else None,
             )
@@ -228,6 +236,9 @@ class IdentityCenter(Collector):
                 "instances": len(instances),
                 "admin_permission_sets": admin_sets,
                 "administered_from": sorted(set(elsewhere)),
+                "identity_center_admin_account_ids": list(
+                    ctx.params.identity_center_admin_account_ids
+                ),
                 "resources": sets + assignments,
                 "limitations": LIMITATIONS,
             },

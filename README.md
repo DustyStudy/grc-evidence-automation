@@ -136,6 +136,7 @@ parameters:                          # thresholds; set these to YOUR policy
   password_min_length: 15             # NIST SP 800-63B-4 single-factor minimum
   sensitive_ports: [22, 3389]
   first_party_account_ids: ["111111111111", "222222222222"]   # your own accounts; default []
+  identity_center_admin_account_ids: ["111111111111"]          # Identity Center owner and delegated admin; default []
 gcp:
   projects: [my-project]             # needs the [gcp] extra and Application Default Credentials
 sinks:
@@ -198,7 +199,7 @@ One exception: when you run the CLI with an IAM Identity Center (SSO) profile in
 
 One call needed a workaround: in the commercial partition, S3's `ListBuckets` has no FIPS endpoint (the bare `s3-fips.<region>` hostname has no address records; only per-bucket hostnames exist). With FIPS on, `aws.s3_security` lists buckets through the Cloud Control API (`cloudcontrolapi-fips`) in every enabled US region and merges the results. A US region it can't reach over FIPS becomes a MEDIUM finding (`regions_not_enumerated`), not a silent gap. Enabled non-US regions are listed in `regions_out_of_scope`, and they're neither queried nor findings. Keep them locked down with a region-restricting SCP. In GovCloud, `ListBuckets` has a FIPS endpoint and is used directly (seen live in run 7).
 
-In GovCloud, leave out `regions` or set GovCloud regions only: a commercial region with GovCloud credentials fails every collector there. Without `regions`, the tool uses the session's region (`AWS_DEFAULT_REGION` or the profile's; the Lambda sets it). The GovCloud root user can't hold MFA, so `aws.iam_mfa` judges it by its access keys. Identity Center evidence comes from the management account or its delegated administrator; member accounts report `not_applicable`.
+In GovCloud, leave out `regions` or set GovCloud regions only: a commercial region with GovCloud credentials fails every collector there. Without `regions`, the tool uses the session's region (`AWS_DEFAULT_REGION` or the profile's; the Lambda sets it). The GovCloud root user can't hold MFA, so `aws.iam_mfa` judges it by its access keys. Identity Center evidence comes from the management account or its delegated administrator. A member account sees the organization's instance but is denied reading it; list the management and delegated administrator accounts in `parameters.identity_center_admin_account_ids` and every other account reports `not_applicable`, naming the owner. Without the list a denial stays an `error`, because the account it ran in could be the administrator with a misconfigured reader role.
 
 ## Deploy
 

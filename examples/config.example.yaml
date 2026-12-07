@@ -34,6 +34,9 @@ parameters:          # thresholds: set these to what YOUR policy says
   # does not ask a role trust for one of them to carry sts:ExternalId. The list is trusted, not
   # checked against AWS Organizations, and is written into the record. Default: [].
   # first_party_account_ids: ["111111111111", "222222222222"]
+  # Accounts that administer IAM Identity Center (management and delegated administrator).
+  # In other accounts a denied organization instance is not_applicable instead of an error.
+  # identity_center_admin_account_ids: ["111111111111"]
 
 gcp:
   projects: []       # e.g. [my-project]; needs `pip install "grc-evidence-automation[gcp]"`
