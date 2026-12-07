@@ -79,7 +79,7 @@ The block above leaves out `provider`, `title`, `collected_at` and `data`, which
 
 | Command | Flags | Exit codes |
 |---|---|---|
-| `collect` | `--config FILE` (YAML; without it: the current credentials' account, `us-east-1`, every collector). `--output DIR` writes to a local directory and replaces the config's sinks. `--only a,b` runs only those collector ids (it replaces `collectors.include`; `exclude` still applies). `--regions a,b` replaces the top-level `regions` (an account's own `regions` list still wins). `--dry-run` collects and prints but builds no sinks and writes nothing. `--fail-on-findings` exits 1 when any record is `fail` or `error`. | `0` delivered. `1` with `--fail-on-findings`, a record is `fail` or `error`. `2` config, input, signing or chain-read error, or no sink configured. `3` a sink failed (reported ahead of `1`). |
+| `collect` | `--config FILE` (YAML; without it: the current credentials' account, the session's region (`AWS_DEFAULT_REGION` or the profile's), every collector). `--output DIR` writes to a local directory and replaces the config's sinks. `--only a,b` runs only those collector ids (it replaces `collectors.include`; `exclude` still applies). `--regions a,b` replaces the top-level `regions` (an account's own `regions` list still wins). `--dry-run` collects and prints but builds no sinks and writes nothing. `--fail-on-findings` exits 1 when any record is `fail` or `error`. | `0` delivered. `1` with `--fail-on-findings`, a record is `fail` or `error`. `2` config, input, signing or chain-read error, or no sink configured. `3` a sink failed (reported ahead of `1`). |
 | `verify` | `--key-id ARN`, `--skip-signature` (see [Integrity](#integrity-signing-chain-and-verify)) | `0` verified. `1` a problem was found. `2` the input couldn't be read. |
 | `tickets` | `--key-id ARN`, `--owners FILE`, `--ledger FILE`, all required (see [Ticket OIDC findings](#ticket-oidc-findings)) | `0` ledger written. `1` a run failed verification, including a signature that couldn't be checked (no credentials, `kms:Verify` denied): nothing ticketed, ledger unchanged. `2` an input couldn't be read, the store holds a link, the ledger is malformed, or the run is older than the ledger's last run. |
 | `report` | `--framework`, `--format markdown\|json`, `--no-verify` | `0` rendered. `1` the run's hashes don't verify, nothing rendered. `2` the input couldn't be read. |
@@ -125,7 +125,7 @@ accounts:
     role_arn: arn:aws:iam::111111111111:role/GrcEvidenceReader
     external_id: 3f9c1c2e-replace-with-a-random-value
     regions: [us-east-1, us-west-2]
-regions: [us-east-1]                 # default for accounts without their own list
+regions: [us-east-1]                 # for accounts without their own list; leave out to use the session region
 use_fips_endpoint: true              # default; every AWS call uses FIPS 140 endpoints
 collectors:
   exclude: [aws.backups]

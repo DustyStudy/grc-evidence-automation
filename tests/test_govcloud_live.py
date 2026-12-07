@@ -125,3 +125,89 @@ def test_no_configured_regions_uses_the_session_region():
     assert cfg.regions == []
     run(cfg, session=boto3.Session(region_name="us-gov-west-1"), collectors=[Probe])
     assert seen == ["us-gov-west-1"]
+
+
+def test_identity_center_denial_is_recorded_as_a_finding():
+    stubs = {"sso-admin": _sso(MGMT), "identitystore": None, "iam": None}
+    ev = IdentityCenter().execute(_ctx(stubs))
+    assert ev.status == Status.NOT_APPLICABLE and "access denied" in ev.summary
+    assert [f.severity for f in ev.findings] == [Severity.LOW]
+    assert "delegated administrator" in ev.findings[0].message
+
+
+def _trails(owner: str, error: bool):
+    trail = {
+        "Name": "t",
+        "TrailARN": f"arn:aws-us-gov:cloudtrail:us-gov-east-1:{owner}:trail/t",
+        "HomeRegion": "us-gov-east-1",
+        "IsMultiRegionTrail": True,
+        "LogFileValidationEnabled": True,
+    }
+    regions: list[str | None] = []
+
+    def status(Name):
+        if error:
+            raise ClientError({"Error": {"Code": "TrailNotFoundException"}}, "GetTrailStatus")
+        return {"IsLogging": True}
+
+    ct = SimpleNamespace(
+        describe_trails=lambda includeShadowTrails=True: {"trailList": [trail]},
+        get_trail_status=status,
+    )
+    ctx = _ctx({})
+    ctx.client = lambda service, region=None: (regions.append(region), ct)[1]  # type: ignore[method-assign]
+    return ctx, regions
+
+
+def test_cloudtrail_reads_status_in_the_trail_home_region():
+    ctx, regions = _trails(ACCOUNT, error=False)
+    ev = CloudTrail().execute(ctx)
+    assert ev.status == Status.PASS and "us-gov-east-1" in regions
+
+
+def test_cloudtrail_unreadable_org_trail_is_a_finding_not_a_pass():
+    ctx, _ = _trails(MGMT, error=True)
+    ev = CloudTrail().execute(ctx)
+    assert ev.status == Status.FAIL
+    assert "could not be read" in " ".join(f.message for f in ev.findings)
+
+
+def test_cloudtrail_unreadable_own_trail_is_an_error():
+    ctx, _ = _trails(ACCOUNT, error=True)
+    assert CloudTrail().execute(ctx).status == Status.ERROR
+
+
+def test_no_region_anywhere_is_an_error_not_us_east_1(monkeypatch):
+    from grcevidence.runner import Config, run
+
+    monkeypatch.delenv("AWS_DEFAULT_REGION", raising=False)
+    monkeypatch.delenv("AWS_REGION", raising=False)
+    stub = SimpleNamespace(
+        region_name=None,
+        client=lambda svc, **kw: SimpleNamespace(get_caller_identity=lambda: {"Account": ACCOUNT}),
+    )
+    evidence = run(Config.from_json("{}"), session=stub, collectors=[IamMfa]).evidence
+    assert [e.status for e in evidence] == [Status.ERROR]
+    assert "AWS_DEFAULT_REGION" in evidence[0].summary + str(evidence[0].findings)
+
+
+def test_account_regions_win_over_the_session_region():
+    import boto3
+
+    from grcevidence.runner import Config, run
+
+    seen: list[str] = []
+
+    class Probe(IamMfa):
+        id = "test.region_probe2"
+        scope = "regional"
+
+        def collect(self, ctx: Context):
+            seen.append(ctx.region)
+            from grcevidence.collectors.base import Result
+
+            return Result(summary="x", status=Status.NOT_APPLICABLE)
+
+    cfg = Config.from_json('{"accounts": [{"name": "a", "regions": ["us-gov-east-1"]}]}')
+    run(cfg, session=boto3.Session(region_name="us-gov-west-1"), collectors=[Probe])
+    assert seen == ["us-gov-east-1"]

@@ -32,7 +32,18 @@ class CloudTrail(Collector):
         for t in trails:
             home = t.get("HomeRegion", ctx.region)
             regional = ctx.client("cloudtrail", home)
-            logging_on = bool(regional.get_trail_status(Name=t["TrailARN"]).get("IsLogging"))
+            try:
+                logging_on = bool(regional.get_trail_status(Name=t["TrailARN"]).get("IsLogging"))
+            except ClientError:
+                if t["TrailARN"].split(":")[4] == ctx.account:
+                    raise  # this account's own trail: a failed read is a collection error
+                # another account's trail (an organization trail): unknown, so never counted
+                logging_on = False
+                findings.append(
+                    Finding(
+                        t["Name"], "Trail status could not be read from this account", Severity.LOW
+                    )
+                )
             multi = bool(t.get("IsMultiRegionTrail"))
             validation = bool(t.get("LogFileValidationEnabled"))
             details.append(

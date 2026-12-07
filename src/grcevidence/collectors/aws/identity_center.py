@@ -108,6 +108,15 @@ class IdentityCenter(Collector):
                 if code != "AccessDeniedException" or not owner or owner == ctx.account:
                     raise
                 elsewhere.append(owner)
+                findings.append(
+                    Finding(
+                        inst["InstanceArn"],
+                        f"Access denied to the IAM Identity Center instance of account {owner}: "
+                        "expected in a member account; if this account is its delegated "
+                        "administrator, the reader role lacks sso:ListPermissionSets",
+                        Severity.LOW,
+                    )
+                )
                 continue
             truncated |= listed.truncated
             for ps_arn in listed:
@@ -192,9 +201,10 @@ class IdentityCenter(Collector):
             return Result(
                 summary=(
                     "IAM Identity Center is administered from account "
-                    f"{', '.join(sorted(set(elsewhere)))}; collect evidence there or from its "
-                    "delegated administrator"
+                    f"{', '.join(sorted(set(elsewhere)))} (access denied here); collect evidence "
+                    "there or from its delegated administrator"
                 ),
+                findings=findings,
                 data={"instances": len(instances), "administered_from": sorted(set(elsewhere))},
                 status=Status.NOT_APPLICABLE,
             )

@@ -325,9 +325,24 @@ def run(
                 accounts_seen.append(label)
                 continue
             accounts_seen.append(account_id)
-            # No regions configured: the session's region (AWS_REGION in Lambda), so a GovCloud
-            # run never sends its credentials to a commercial region.
-            regions = acct.regions or config.regions or [sess.region_name or base.region_name or "us-east-1"]
+            # No regions configured: the session's region (AWS_DEFAULT_REGION or the profile's;
+            # Lambda sets it), so a GovCloud run never sends its credentials to us-east-1.
+            regions = acct.regions or config.regions
+            if not regions:
+                default = sess.region_name or base.region_name
+                if not default:
+                    evidence.append(
+                        _access_error(
+                            account_id,
+                            ConfigError(
+                                "no regions configured and no session region; "
+                                "set regions or AWS_DEFAULT_REGION"
+                            ),
+                            started,
+                        )
+                    )
+                    continue
+                regions = [default]
             for cls in aws:
                 targets = regions[:1] if cls.scope == "global" else regions
                 for region in targets:
