@@ -242,7 +242,19 @@ def aws_session(use_fips_endpoint: bool = True, **kwargs: Any) -> Any:
     return boto3.Session(botocore_session=core, **kwargs)
 
 
-def _assume(base: Any, acct: AccountConfig, use_fips_endpoint: bool = True) -> Any:
+def _partition(region: str) -> str:
+    return (
+        "aws-us-gov"
+        if region.startswith("us-gov-")
+        else "aws-cn"
+        if region.startswith("cn-")
+        else "aws"
+    )
+
+
+def _assume(
+    base: Any, acct: AccountConfig, use_fips_endpoint: bool = True, region: str | None = None
+) -> Any:
 
     kwargs: dict[str, Any] = {
         "RoleArn": acct.role_arn,
@@ -251,9 +263,10 @@ def _assume(base: Any, acct: AccountConfig, use_fips_endpoint: bool = True) -> A
     }
     if acct.external_id:
         kwargs["ExternalId"] = acct.external_id
-    creds = base.client("sts").assume_role(**kwargs)["Credentials"]
+    creds = base.client("sts", region_name=region).assume_role(**kwargs)["Credentials"]
     return aws_session(
         use_fips_endpoint,
+        region_name=region or base.region_name,
         aws_access_key_id=creds["AccessKeyId"],
         aws_secret_access_key=creds["SecretAccessKey"],
         aws_session_token=creds["SessionToken"],
@@ -313,9 +326,37 @@ def run(
     if aws:
         for acct in config.accounts or [AccountConfig()]:
             label = acct.id or acct.role_arn or "current"
+            # No regions configured: the session's region (AWS_DEFAULT_REGION or the profile's;
+            # Lambda sets it), so a GovCloud run never sends its credentials to us-east-1.
+            # Resolved before any call: STS with no region goes to a global (commercial) host.
+            regions = acct.regions or config.regions
+            if not regions and base.region_name:
+                regions = [base.region_name]
+            if not regions:
+                evidence.append(
+                    _access_error(
+                        label,
+                        ConfigError(
+                            "no regions configured and no session region; "
+                            "set regions or AWS_DEFAULT_REGION"
+                        ),
+                        started,
+                    )
+                )
+                accounts_seen.append(label)
+                continue
+            # STS in the session's region when it is in the same partition as the collection
+            # regions (it has a FIPS host there); otherwise the first collection region.
+            home = base.region_name
+            sts_region = home if home and _partition(home) == _partition(regions[0]) else regions[0]
             try:
-                sess = _assume(base, acct, config.use_fips_endpoint) if acct.role_arn else base
-                account_id = sess.client("sts").get_caller_identity()["Account"]
+                sess = (
+                    _assume(base, acct, config.use_fips_endpoint, sts_region)
+                    if acct.role_arn
+                    else base
+                )
+                sts = sess.client("sts", region_name=sts_region)
+                account_id = sts.get_caller_identity()["Account"]
                 if acct.id and acct.id != account_id:
                     raise ConfigError(
                         f"configured account {acct.id} but credentials are for {account_id}"
@@ -325,24 +366,6 @@ def run(
                 accounts_seen.append(label)
                 continue
             accounts_seen.append(account_id)
-            # No regions configured: the session's region (AWS_DEFAULT_REGION or the profile's;
-            # Lambda sets it), so a GovCloud run never sends its credentials to us-east-1.
-            regions = acct.regions or config.regions
-            if not regions:
-                default = sess.region_name or base.region_name
-                if not default:
-                    evidence.append(
-                        _access_error(
-                            account_id,
-                            ConfigError(
-                                "no regions configured and no session region; "
-                                "set regions or AWS_DEFAULT_REGION"
-                            ),
-                            started,
-                        )
-                    )
-                    continue
-                regions = [default]
             for cls in aws:
                 targets = regions[:1] if cls.scope == "global" else regions
                 for region in targets:

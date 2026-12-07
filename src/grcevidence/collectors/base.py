@@ -40,6 +40,10 @@ class Parameters:
     # The organization's own AWS accounts: aws.iam_privileged_access does not ask a role trust
     # for one of them to carry sts:ExternalId. A declaration, not checked against AWS.
     first_party_account_ids: tuple[str, ...] = ()
+    # Accounts that administer IAM Identity Center (the instance owner and its delegated
+    # administrator). Elsewhere a denied organization instance is not_applicable; with the
+    # list empty, a denial is an error, because this account could be the administrator.
+    identity_center_admin_account_ids: tuple[str, ...] = ()
     max_items_per_check: int = 500  # cap on resources examined per collector per region
 
     @classmethod
@@ -52,7 +56,7 @@ class Parameters:
         if unknown:
             raise ValueError(f"unknown parameter(s): {sorted(unknown)}; known: {sorted(known)}")
         for key, value in raw.items():
-            if key in ("sensitive_ports", "first_party_account_ids"):
+            if key in ("sensitive_ports", *_ACCOUNT_LISTS):
                 continue
             if key in ("require_securityhub", "password_require_composition"):
                 if not isinstance(value, bool):
@@ -72,10 +76,12 @@ class Parameters:
                     raise ValueError(f"parameters.sensitive_ports has an invalid port: {port!r}")
                 parsed.append(port)
             raw["sensitive_ports"] = tuple(parsed)
-        if "first_party_account_ids" in raw:
-            ids = raw["first_party_account_ids"]
+        for key in _ACCOUNT_LISTS:
+            if key not in raw:
+                continue
+            ids = raw[key]
             if not isinstance(ids, list | tuple):
-                raise ValueError("parameters.first_party_account_ids must be a list of account IDs")
+                raise ValueError(f"parameters.{key} must be a list of account IDs")
             for value in ids:
                 # Strings only: YAML reads an unquoted ID as a number and drops leading zeros.
                 if not (
@@ -85,11 +91,13 @@ class Parameters:
                     and value.isdigit()
                 ):
                     raise ValueError(
-                        "parameters.first_party_account_ids must hold quoted 12-digit account "
-                        f"IDs, not {value!r}"
+                        f"parameters.{key} must hold quoted 12-digit account IDs, not {value!r}"
                     )
-            raw["first_party_account_ids"] = tuple(ids)
+            raw[key] = tuple(ids)
         return cls(**raw)
+
+
+_ACCOUNT_LISTS = ("first_party_account_ids", "identity_center_admin_account_ids")
 
 
 @dataclass

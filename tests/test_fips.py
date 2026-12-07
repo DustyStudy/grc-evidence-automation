@@ -52,7 +52,8 @@ def test_assumed_role_sessions_keep_fips(monkeypatch):
     monkeypatch.setattr(runner, "aws_session", real_aws_session)  # undo conftest's moto override
     creds = {"AccessKeyId": "AKIA", "SecretAccessKey": "s", "SessionToken": "t"}
     base = SimpleNamespace(
-        client=lambda svc: SimpleNamespace(assume_role=lambda **kw: {"Credentials": creds})
+        region_name=None,
+        client=lambda svc, **kw: SimpleNamespace(assume_role=lambda **kw: {"Credentials": creds}),
     )
     acct = AccountConfig(role_arn="arn:aws:iam::111122223333:role/reader")
     sess = _assume(base, acct, True)

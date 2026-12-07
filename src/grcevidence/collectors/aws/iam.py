@@ -51,6 +51,8 @@ class IamMfa(Collector):
         # The GovCloud root user cannot sign in to the console or hold MFA; access keys are
         # its only credential, so judge root by those there.
         govcloud = ctx.partition == "aws-us-gov"
+        if govcloud and summary_map.get("AccountAccessKeysPresent") not in (0, 1):
+            raise ValueError("GetAccountSummary did not report AccountAccessKeysPresent as 0 or 1")
         root_keys = summary_map.get("AccountAccessKeysPresent", 0) == 1
         rows = credential_report(iam)
         all_users = [r for r in rows if r["user"] != ROOT]

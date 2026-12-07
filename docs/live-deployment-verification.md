@@ -30,15 +30,16 @@ output, is in [`proof/govcloud-run.json`](proof/govcloud-run.json).
 
 ### What running it in GovCloud found
 
-Nothing crashed, and every collector reached its FIPS endpoint. Four results
-were wrong:
+Nothing crashed. FIPS endpoints were on for every client; collectors for services
+that GovCloud lacks (CloudFront WAF) returned `not_applicable` without a call.
+Four results were wrong:
 
 | Defect | Seen live | Fix |
 |---|---|---|
 | With no `regions` configured, the default was `us-east-1`, so a GovCloud run (including the Lambda with the module's default `collector_config = {}`) sent GovCloud credentials to the commercial partition | found by the code audit, then reproduced: a collector in `us-east-1` with GovCloud credentials returned `UnrecognizedClientException` | the default is now the session's region (`AWS_DEFAULT_REGION` or the profile's; Lambda sets it). With no region at all the account gets an error record |
 | `aws.cloudtrail` hid the organization trail from a member account (`includeShadowTrails=False`) | member A failed HIGH "No logging multi-region trail" while the organization trail was logging it | shadow trails are counted; `GetTrailStatus` on the organization trail works from a member account |
 | `aws.iam_mfa` reported CRITICAL "Root account does not have MFA enabled" | in both accounts; the GovCloud root user can't sign in to the console or hold MFA ([AWS docs](https://docs.aws.amazon.com/govcloud-us/latest/UserGuide/govcloud-account-root-user.html)) | in GovCloud the root user is judged by its access keys (CRITICAL if present) |
-| `aws.identity_center` was `error` in a member account | `AccessDeniedException` on `sso:ListPermissionSets` for the organization's instance | `not_applicable`, naming the owning account, with a LOW finding for the delegated-administrator case |
+| `aws.identity_center` was `error` in a member account | `AccessDeniedException` on `sso:ListPermissionSets` for the organization's instance | `not_applicable`, naming the owning account. Since the 0.5.0 release review, only in an account outside `parameters.identity_center_admin_account_ids`; with the list empty a denial stays an `error` |
 
 After the fixes, both CLI runs had 0 errors and every regional record was in
 `us-gov-west-1`. The Terraform module needed no change: the audit found every

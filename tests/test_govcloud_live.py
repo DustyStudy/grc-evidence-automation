@@ -13,12 +13,12 @@ from grcevidence.collectors.aws.monitoring import CloudTrail
 from grcevidence.collectors.base import Context, Parameters
 from grcevidence.models import Severity, Status
 
-ACCOUNT = "023620758197"
-MGMT = "023597000958"
+ACCOUNT = "111122223333"  # synthetic
+MGMT = "444455556666"  # synthetic
 
 
-def _ctx(stubs: dict, region: str = "us-gov-west-1") -> Context:
-    ctx = Context(ACCOUNT, region, None, Parameters())
+def _ctx(stubs: dict, region: str = "us-gov-west-1", admins: tuple = ()) -> Context:
+    ctx = Context(ACCOUNT, region, None, Parameters(identity_center_admin_account_ids=admins))
     ctx.client = lambda service, region=None: stubs[service]  # type: ignore[method-assign]
     return ctx
 
@@ -63,6 +63,13 @@ def test_govcloud_root_without_mfa_is_not_a_finding():
     assert "GovCloud root" in ev.summary
 
 
+@pytest.mark.parametrize("summary", [{"AccountMFAEnabled": 0}, {"AccountAccessKeysPresent": "?"}])
+def test_govcloud_root_without_a_readable_key_count_is_an_error(summary):
+    iam = _iam(mfa=0, keys=0)
+    iam.get_account_summary = lambda: {"SummaryMap": summary}
+    assert IamMfa().execute(_ctx({"iam": iam})).status == Status.ERROR
+
+
 def test_govcloud_root_access_keys_are_critical():
     ev = IamMfa().execute(_ctx({"iam": _iam(mfa=0, keys=1)}))
     assert ev.status == Status.FAIL
@@ -89,20 +96,34 @@ def _sso(owner: str, code: str = "AccessDeniedException"):
     )
 
 
-def test_identity_center_in_a_member_account_points_to_its_owner():
+def test_identity_center_in_a_declared_member_account_points_to_its_owner():
     stubs = {"sso-admin": _sso(MGMT), "identitystore": None, "iam": None}
-    ev = IdentityCenter().execute(_ctx(stubs))
+    ev = IdentityCenter().execute(_ctx(stubs, admins=(MGMT,)))
     assert ev.status == Status.NOT_APPLICABLE, ev.summary
     assert ev.data["administered_from"] == [MGMT] and MGMT in ev.summary
+    assert ev.data["identity_center_admin_account_ids"] == [MGMT]
 
 
 @pytest.mark.parametrize(
-    ("owner", "code"), [(ACCOUNT, "AccessDeniedException"), (MGMT, "ThrottlingException")]
+    ("owner", "code", "admins"),
+    [
+        (ACCOUNT, "AccessDeniedException", (ACCOUNT,)),  # the owner itself is denied
+        (MGMT, "ThrottlingException", (MGMT,)),  # not a denial
+        (MGMT, "AccessDeniedException", ()),  # no admin list: could be the administrator
+        (MGMT, "AccessDeniedException", (MGMT, ACCOUNT)),  # the delegated administrator
+    ],
 )
-def test_identity_center_other_errors_still_fail(owner, code):
+def test_identity_center_denials_that_could_hide_evidence_are_errors(owner, code, admins):
     stubs = {"sso-admin": _sso(owner, code), "identitystore": None, "iam": None}
-    ev = IdentityCenter().execute(_ctx(stubs))
+    ev = IdentityCenter().execute(_ctx(stubs, admins=admins))
     assert ev.status == Status.ERROR and code in ev.summary, ev.summary
+
+
+def test_identity_center_admin_list_must_be_quoted_account_ids():
+    with pytest.raises(ValueError, match="identity_center_admin_account_ids"):
+        Parameters.from_dict({"identity_center_admin_account_ids": [111122223333]})
+    got = Parameters.from_dict({"identity_center_admin_account_ids": [MGMT]})
+    assert got.identity_center_admin_account_ids == (MGMT,)
 
 
 def test_no_configured_regions_uses_the_session_region():
@@ -127,15 +148,7 @@ def test_no_configured_regions_uses_the_session_region():
     assert seen == ["us-gov-west-1"]
 
 
-def test_identity_center_denial_is_recorded_as_a_finding():
-    stubs = {"sso-admin": _sso(MGMT), "identitystore": None, "iam": None}
-    ev = IdentityCenter().execute(_ctx(stubs))
-    assert ev.status == Status.NOT_APPLICABLE and "access denied" in ev.summary
-    assert [f.severity for f in ev.findings] == [Severity.LOW]
-    assert "delegated administrator" in ev.findings[0].message
-
-
-def _trails(owner: str, error: bool):
+def _trails(owner: str, error: bool, code: str = "TrailNotFoundException"):
     trail = {
         "Name": "t",
         "TrailARN": f"arn:aws-us-gov:cloudtrail:us-gov-east-1:{owner}:trail/t",
@@ -147,7 +160,7 @@ def _trails(owner: str, error: bool):
 
     def status(Name):
         if error:
-            raise ClientError({"Error": {"Code": "TrailNotFoundException"}}, "GetTrailStatus")
+            raise ClientError({"Error": {"Code": code}}, "GetTrailStatus")
         return {"IsLogging": True}
 
     ct = SimpleNamespace(
@@ -169,7 +182,15 @@ def test_cloudtrail_unreadable_org_trail_is_a_finding_not_a_pass():
     ctx, _ = _trails(MGMT, error=True)
     ev = CloudTrail().execute(ctx)
     assert ev.status == Status.FAIL
-    assert "could not be read" in " ".join(f.message for f in ev.findings)
+    messages = [f.message for f in ev.findings]
+    assert "Trail status could not be read from this account" in messages
+    assert "Trail exists but logging is stopped" not in messages  # unknown is not stopped
+    assert ev.data["trails"][0]["logging"] is None and ev.data["compliant_trails"] == 0
+
+
+def test_cloudtrail_throttled_org_trail_is_an_error():
+    ctx, _ = _trails(MGMT, error=True, code="ThrottlingException")
+    assert CloudTrail().execute(ctx).status == Status.ERROR
 
 
 def test_cloudtrail_unreadable_own_trail_is_an_error():
@@ -211,3 +232,48 @@ def test_account_regions_win_over_the_session_region():
     cfg = Config.from_json('{"accounts": [{"name": "a", "regions": ["us-gov-east-1"]}]}')
     run(cfg, session=boto3.Session(region_name="us-gov-west-1"), collectors=[Probe])
     assert seen == ["us-gov-east-1"]
+
+
+def test_no_region_makes_no_sts_call():
+    from grcevidence.runner import Config, run
+
+    calls: list[str] = []
+    stub = SimpleNamespace(region_name=None, client=lambda svc, **kw: calls.append(svc))
+    run(Config.from_json("{}"), session=stub, collectors=[IamMfa])
+    assert calls == []
+
+
+def test_sts_goes_to_the_first_configured_region():
+    from grcevidence.runner import Config, run
+
+    regions: list[str | None] = []
+
+    def client(svc, region_name=None, **kw):
+        regions.append(region_name)
+        return SimpleNamespace(get_caller_identity=lambda: {"Account": ACCOUNT})
+
+    stub = SimpleNamespace(region_name=None, client=client)
+    run(Config.from_json('{"regions": ["us-gov-west-1"]}'), session=stub, collectors=[IamMfa])
+    assert regions[0] == "us-gov-west-1"  # the STS client; IAM follows
+
+
+@pytest.mark.parametrize(
+    ("home", "regions", "expected"),
+    [
+        ("us-east-1", '["eu-west-1", "us-east-1"]', "us-east-1"),  # session region has STS FIPS
+        ("us-east-1", '["us-gov-west-1"]', "us-gov-west-1"),  # other partition: never cross it
+        (None, '["us-gov-west-1"]', "us-gov-west-1"),
+    ],
+)
+def test_sts_region_stays_in_the_collection_partition(home, regions, expected):
+    from grcevidence.runner import Config, run
+
+    seen: list[str | None] = []
+
+    def client(svc, region_name=None, **kw):
+        seen.append(region_name)
+        return SimpleNamespace(get_caller_identity=lambda: {"Account": ACCOUNT})
+
+    stub = SimpleNamespace(region_name=home, client=client)
+    run(Config.from_json(f'{{"regions": {regions}}}'), session=stub, collectors=[IamMfa])
+    assert seen[0] == expected
