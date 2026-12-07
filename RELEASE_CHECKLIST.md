@@ -15,15 +15,15 @@ Status values: PASS, FAIL, OPEN (not yet run), BLOCKED (needs the owner), N/A.
 | R5 | Lambda package | `python scripts/build_lambda.py` exits 0 | PASS | Fresh clone at `bbc4ab5`, Windows, Py 3.12: build_lambda 0 |
 | R6 | Package build | `python -m build`, `twine check --strict`; the installed wheel reports 0.5.0; sdist holds no Terraform state, plans or secrets | PASS | Fresh clone at `bbc4ab5`, Windows, Py 3.12: build 0, twine --strict PASSED for wheel and sdist; the wheel installed in a clean venv reports 0.5.0; no Terraform state, plans or env files in the sdist |
 | R7 | Terraform | `terraform fmt -check -recursive` and `validate` for deploy/terraform, deploy/terraform/reader_role and examples/oidc-drift/terraform | PASS | fmt -check 0; validate "Success!" for all three at `bbc4ab5` |
-| R8 | CI on the release commit | Every ci.yml job green | OPEN | |
-| R9 | Security scans on the release commit | CodeQL, Security Scan, Scorecard green; dependency review green on the PR; 0 open code-scanning, Dependabot and secret-scanning alerts | OPEN | 0 open code-scanning, Dependabot and secret-scanning alerts on 2026-12-07 |
+| R8 | CI on the release commit | Every ci.yml job green | PASS | CI green on `90506fc` (PR #79 head, 25/25 checks) and on `8f8fea8` (the merge commit, tagged `v0.5.0`), run 47880882929 |
+| R9 | Security scans on the release commit | CodeQL, Security Scan, Scorecard green; dependency review green on the PR; 0 open code-scanning, Dependabot and secret-scanning alerts | PASS | CodeQL, Security Scan, Dependency Review green on `90506fc`; CodeQL, Security Scan, Scorecard green on `8f8fea8`. 0 open code-scanning, Dependabot and secret-scanning alerts on 2026-12-07 |
 | R10 | Independent review of the v0.4.0..RC diff | Every confirmed finding fixed with a regression test, or recorded below as accepted risk | PASS | F1-F10 below, all fixed with regression tests |
 | R11 | GovCloud live | CLI and Lambda stack run in `aws-us-gov` with FIPS | PASS (at `0b749fd`) | docs/live-deployment-verification.md run 7. The review fixes (F1-F10) are unit-tested only |
 | R12 | Version and changelog | `pyproject.toml` and `grcevidence.__version__` say 0.5.0; CHANGELOG has a dated `[0.5.0]` section | PASS | pyproject 0.5.0, `__version__` 0.5.0, CHANGELOG `[0.5.0] - 2026-12-07` with compare links |
 | R13 | README | Documents the region default, GovCloud behaviour, `identity_center_admin_account_ids`, current test results | PASS | GovCloud paragraph under FIPS endpoints, parameters example, Development results |
 | R14 | Release gates | `release` environment requires reviewer DustyStudy, admins cannot bypass; tag rulesets active | PASS | gh api 2026-12-07: reviewer DustyStudy, can_admins_bypass false; `Protect release tags`, `Restrict release tag creation`, `protect-default-branch` active |
-| R15 | Merge to main | Release PR merged | BLOCKED | Owner merges |
-| R16 | Publish | Tag `v0.5.0` pushed, release workflow approved and green, attestations verify | BLOCKED | Owner tags and approves the `release` environment |
+| R15 | Merge to main | Release PR merged | PASS | PR #79 merged by squash as `8f8fea8` |
+| R16 | Publish | Tag `v0.5.0` pushed, release workflow approved and green, attestations verify | PASS | Tag `v0.5.0` -> `8f8fea8` (on main), pushed by the owner; release run 47880965684 green, published 2026-12-07T17:40:24Z, immutable. `gh attestation verify --source-ref refs/tags/v0.5.0 --signer-workflow .../release.yml` passes for the Lambda zip, wheel, sdist and SBOM; certificates name `8f8fea8` and `release.yml@refs/tags/v0.5.0` |
 | R17 | AWS cleanup | Run 7 stack destroyed | BLOCKED | Object Lock holds the evidence until 2026-12-08T16:34Z; then empty versions, `state rm` the two `prevent_destroy` keys, destroy, schedule key deletion |
 
 ## Findings
@@ -60,4 +60,4 @@ Reviews: Opus reviewer on PR 78 (before merge), Codex (gpt-6.2-astra) release re
 
 ## Next step
 
-CI on the release PR, then the owner merges, tags `v0.5.0` and approves the `release` environment.
+v0.5.0 is released. Open: R17, tear down the run 7 stack after 2026-12-08T16:34Z (Object Lock), then mark it PASS.
