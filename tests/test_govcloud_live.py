@@ -255,3 +255,25 @@ def test_sts_goes_to_the_first_configured_region():
     stub = SimpleNamespace(region_name=None, client=client)
     run(Config.from_json('{"regions": ["us-gov-west-1"]}'), session=stub, collectors=[IamMfa])
     assert regions[0] == "us-gov-west-1"  # the STS client; IAM follows
+
+
+@pytest.mark.parametrize(
+    ("home", "regions", "expected"),
+    [
+        ("us-east-1", '["eu-west-1", "us-east-1"]', "us-east-1"),  # session region has STS FIPS
+        ("us-east-1", '["us-gov-west-1"]', "us-gov-west-1"),  # other partition: never cross it
+        (None, '["us-gov-west-1"]', "us-gov-west-1"),
+    ],
+)
+def test_sts_region_stays_in_the_collection_partition(home, regions, expected):
+    from grcevidence.runner import Config, run
+
+    seen: list[str | None] = []
+
+    def client(svc, region_name=None, **kw):
+        seen.append(region_name)
+        return SimpleNamespace(get_caller_identity=lambda: {"Account": ACCOUNT})
+
+    stub = SimpleNamespace(region_name=home, client=client)
+    run(Config.from_json(f'{{"regions": {regions}}}'), session=stub, collectors=[IamMfa])
+    assert seen[0] == expected

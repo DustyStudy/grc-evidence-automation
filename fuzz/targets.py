@@ -304,6 +304,7 @@ _CONFIG_PATHS: list[list[Any]] = [
     ["parameters", "max_access_key_age_days"],
     ["parameters", "sensitive_ports"],
     ["parameters", "first_party_account_ids"],
+    ["parameters", "identity_center_admin_account_ids"],
     ["gcp"],
     ["gcp", "projects"],
     ["sinks"],

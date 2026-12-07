@@ -242,6 +242,16 @@ def aws_session(use_fips_endpoint: bool = True, **kwargs: Any) -> Any:
     return boto3.Session(botocore_session=core, **kwargs)
 
 
+def _partition(region: str) -> str:
+    return (
+        "aws-us-gov"
+        if region.startswith("us-gov-")
+        else "aws-cn"
+        if region.startswith("cn-")
+        else "aws"
+    )
+
+
 def _assume(
     base: Any, acct: AccountConfig, use_fips_endpoint: bool = True, region: str | None = None
 ) -> Any:
@@ -335,13 +345,17 @@ def run(
                 )
                 accounts_seen.append(label)
                 continue
+            # STS in the session's region when it is in the same partition as the collection
+            # regions (it has a FIPS host there); otherwise the first collection region.
+            home = base.region_name
+            sts_region = home if home and _partition(home) == _partition(regions[0]) else regions[0]
             try:
                 sess = (
-                    _assume(base, acct, config.use_fips_endpoint, regions[0])
+                    _assume(base, acct, config.use_fips_endpoint, sts_region)
                     if acct.role_arn
                     else base
                 )
-                sts = sess.client("sts", region_name=regions[0])
+                sts = sess.client("sts", region_name=sts_region)
                 account_id = sts.get_caller_identity()["Account"]
                 if acct.id and acct.id != account_id:
                     raise ConfigError(

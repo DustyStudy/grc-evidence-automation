@@ -10,6 +10,7 @@ What was run live: the CLI and the Lambda stack in AWS GovCloud (US) at `0b749fd
 
 ### Changed
 - **No `regions` configured now means the session's region instead of `us-east-1`** (see Fixed). A setup that relied on the old default and runs with a different session region now collects from that region; set `regions` to keep `us-east-1`.
+- **Every run's `config_sha256` changes once.** The manifest's `parameters` gain `identity_center_admin_account_ids` (default `[]`), which is part of the hashed config.
 - **`aws.iam_mfa` evidence in GovCloud:** `root_mfa_enabled` is `null`, and the new `root_access_keys_present` field carries the result.
 
 Found by the first GovCloud run (docs/live-deployment-verification.md, run 7).
