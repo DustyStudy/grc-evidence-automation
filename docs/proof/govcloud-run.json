@@ -1,0 +1,33 @@
+{
+  "run": 7,
+  "date_utc": "2026-12-07",
+  "partition": "aws-us-gov",
+  "region": "us-gov-west-1",
+  "use_fips_endpoint": true,
+  "accounts": {
+    "collector": "member A (masked)",
+    "reader_role": "member B (masked)",
+    "identity_center_owner": "management (masked)"
+  },
+  "revisions": {"cli_baseline": "74c1fc0", "cli_fixed": "0b749fd", "lambda_zip": "0b749fd"},
+  "botocore": {"cli": "1.43.98", "lambda": "hash-locked requirements/requirements-lambda.txt"},
+  "steps": [
+    {"id": "cli.1", "what": "collect in member A at 74c1fc0, regions us-gov-west-1 and us-gov-east-1", "expected": "no error records", "actual": "37 records: error=1 (aws.identity_center AccessDenied on sso:ListPermissionSets), fail=12, not_applicable=20, pass=4", "ok": false},
+    {"id": "cli.2", "what": "collect in the management account at 74c1fc0", "expected": "no error records", "actual": "37 records: fail=12, not_applicable=19, pass=6, error=0", "ok": true},
+    {"id": "cli.3", "what": "aws.cloudtrail in member A, which the organization trail covers", "expected": "organization trail counted", "actual": "only the account's own single-region trail listed; HIGH 'No logging multi-region trail' (describe_trails with includeShadowTrails=False hid the organization trail)", "ok": false},
+    {"id": "cli.4", "what": "aws.iam_mfa in both accounts", "expected": "no finding that cannot be fixed", "actual": "CRITICAL 'Root account does not have MFA enabled'; the GovCloud root user cannot hold MFA", "ok": false},
+    {"id": "audit.1", "what": "code audit for partition and FIPS defects, each finding verified by a second agent", "expected": "", "actual": "1 confirmed: with no regions configured the default us-east-1 sent a GovCloud run to the commercial partition (probe: UnrecognizedClientException). Terraform found partition-clean", "ok": false},
+    {"id": "cli.5", "what": "collect in member A and the management account at 0b749fd, no regions configured", "expected": "us-gov-west-1 used; organization trail counted; GovCloud root judged by access keys; Identity Center not_applicable in the member", "actual": "22 records each, 0 errors, every regional record in us-gov-west-1; cloudtrail counts 1 compliant multi-region trail; iam_mfa PASS (root access keys none); identity_center not_applicable naming the management account", "ok": true},
+    {"id": "tf.plan", "what": "terraform plan of deploy/terraform and reader_role, AWS provider with use_fips_endpoint, aws-us-gov", "expected": "plans", "actual": "34 to add, 0 to change, 0 to destroy", "ok": true},
+    {"id": "tf.apply", "what": "the owner applies the saved plan", "expected": "applies", "actual": "applied: Object Lock COMPLIANCE 1 day, ECC_NIST_P256 signing key, reader role in member B", "ok": true},
+    {"id": "lambda.dry", "what": "invoke {\"dry_run\": true}", "expected": "both accounts, 0 errors", "actual": "member A and member B (through the reader role with ExternalId), 44 records, errors 0", "ok": true},
+    {"id": "lambda.run1", "what": "invoke {}", "expected": "delivered, signed, genesis", "actual": "sink ok, signed true, previous_run_id null, errors 0", "ok": true},
+    {"id": "lambda.run2", "what": "invoke {}", "expected": "delivered, signed, chained to run 1", "actual": "sink ok, signed true, previous_run_id is run 1, errors 0", "ok": true},
+    {"id": "lock.delete", "what": "as account admin, delete the run 1 manifest's version by VersionId", "expected": "AccessDenied", "actual": "AccessDenied because object protected by object lock", "ok": true},
+    {"id": "lock.shorten", "what": "as account admin, PutObjectRetention COMPLIANCE to now + 5 minutes", "expected": "AccessDenied", "actual": "AccessDenied because object protected by object lock; the version is still COMPLIANCE until 2026-12-08T16:34:10Z", "ok": true},
+    {"id": "verify.pinned", "what": "verify s3://<bucket>/evidence --key-id <signing key>", "expected": "OK", "actual": "OK: 2 run(s) verified (manifest and evidence hashes, 2 signature(s), chain links)", "ok": true},
+    {"id": "verify.wrongkey", "what": "verify pinned to the evidence encryption key instead", "expected": "fails", "actual": "2 problem(s)", "ok": true},
+    {"id": "records", "what": "run 2 records by account and region", "expected": "both accounts, GovCloud regions only", "actual": "member A 22, member B 22; regions us-gov-west-1 and global only", "ok": true},
+    {"id": "role.simulate", "what": "iam simulate-principal-policy on the collector role (simulated, not live calls)", "expected": "write and admin actions denied", "actual": "explicitDeny: s3 object and version deletes, PutObjectRetention, BypassGovernanceRetention, PutBucketPolicy; implicitDeny: iam:CreateUser, iam:AttachRolePolicy, kms:ScheduleKeyDeletion, kms:DisableKey, ec2:TerminateInstances. kms:Sign shows explicitDeny only because the simulation omits the signing-algorithm condition; the live runs were signed", "ok": true}
+  ]
+}
