@@ -50,7 +50,7 @@ class AccountConfig:
 @dataclass
 class Config:
     accounts: list[AccountConfig] = field(default_factory=list)
-    regions: list[str] = field(default_factory=lambda: ["us-east-1"])
+    regions: list[str] = field(default_factory=list)  # empty: the session's own region
     include: list[str] = field(default_factory=list)
     exclude: list[str] = field(default_factory=list)
     parameters: Parameters = field(default_factory=Parameters)
@@ -119,7 +119,7 @@ class Config:
                 raise ConfigError("signing.kms_key_id must be a non-empty string")
         return cls(
             accounts=accounts,
-            regions=_strings(raw.get("regions") or ["us-east-1"], "regions"),
+            regions=_strings(raw.get("regions") or [], "regions"),
             include=_strings(collectors.get("include") or [], "collectors.include"),
             exclude=_strings(collectors.get("exclude") or [], "collectors.exclude"),
             parameters=params,
@@ -325,7 +325,24 @@ def run(
                 accounts_seen.append(label)
                 continue
             accounts_seen.append(account_id)
+            # No regions configured: the session's region (AWS_DEFAULT_REGION or the profile's;
+            # Lambda sets it), so a GovCloud run never sends its credentials to us-east-1.
             regions = acct.regions or config.regions
+            if not regions:
+                default = sess.region_name or base.region_name
+                if not default:
+                    evidence.append(
+                        _access_error(
+                            account_id,
+                            ConfigError(
+                                "no regions configured and no session region; "
+                                "set regions or AWS_DEFAULT_REGION"
+                            ),
+                            started,
+                        )
+                    )
+                    continue
+                regions = [default]
             for cls in aws:
                 targets = regions[:1] if cls.scope == "global" else regions
                 for region in targets:

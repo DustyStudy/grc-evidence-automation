@@ -4,6 +4,14 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+Found by the first GovCloud run (docs/live-deployment-verification.md, run 7).
+
+### Fixed
+- **No `regions` configured now means the session's region, not `us-east-1`.** A GovCloud run that left out `regions` (the Lambda with the default `collector_config = {}` included) sent its credentials to the commercial partition, and every regional collector failed. With no session region either, the account gets an error record naming the fix instead of a guess.
+- **`aws.cloudtrail` counts an organization trail from a member account**, and multi-region trails homed in another region (shadow trails). Before, a member account covered only by the organization trail failed with "no logging multi-region trail". Another account's trail whose status can't be read is never counted, and gets a LOW finding.
+- **`aws.iam_mfa` in GovCloud judges the root user by its access keys.** The GovCloud root user can't sign in to the console or hold MFA, so "root MFA disabled" was a critical finding no one could fix. Root access keys are critical there instead; `root_mfa_enabled` is `null`.
+- **`aws.identity_center` in a member account is `not_applicable`, not `error`,** when access to the organization's instance is denied, and names the owning account. A LOW finding says that in the delegated administrator account the same denial means the reader role is missing `sso:ListPermissionSets`.
+
 ## [0.4.0] - 2026-12-03
 
 What was run live: `tickets` end to end at `126e4bc` and `c17c473` (docs/live-deployment-verification.md, run 6). The fixes below came from the release review after that run and are covered by unit tests only; they were not run live.

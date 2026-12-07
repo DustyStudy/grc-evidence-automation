@@ -1,11 +1,78 @@
 # Live deployment verification
 
-Six live runs: run 6 takes a GitHub OIDC trust drift from finding to Terraform
+Seven live runs: run 7 is the first in AWS GovCloud (US), from the command line
+and as the Lambda stack, run 6 takes a GitHub OIDC trust drift from finding to Terraform
 PR to signed evidence with `grc-evidence tickets`, run 5 deploys the Lambda stack with Object Lock, a second
 account and the real schedule for two days, run 4 checks delete-marker
 detection and the new privileged-access attributes from the command line, run 3 repeats run 2 after
 the two bugs it found were fixed, run 2 covers KMS manifest signing and the
 hash chain, and run 1 is the first deployment of an earlier build.
+
+## Run 7 (2026-12-07): AWS GovCloud (US), the CLI and the Lambda stack
+
+The first run in the `aws-us-gov` partition, in a test GovCloud organization
+(management account, two member accounts), `us-gov-west-1`, with
+`use_fips_endpoint = true` for the collector and Terraform. Dates are UTC.
+Account and key IDs are masked. Every step, with its expected and actual
+output, is in [`proof/govcloud-run.json`](proof/govcloud-run.json).
+
+- **Revisions:** the CLI at `74c1fc0` (`main`, 0.4.0 plus dependency bumps)
+  found the defects; the fixes at `0b749fd` were run from the CLI and built
+  into the Lambda zip. The review follow-ups after that (no region at all is
+  an error; an unreadable organization trail or denied Identity Center
+  instance gets a LOW finding) change error paths only and are unit-tested,
+  not run live.
+- **Collector CLI:** `python -m grcevidence.cli collect` into a local store,
+  in a member account and in the management account, botocore 1.43.98.
+- **Lambda stack:** `deploy/terraform` in member A, Object Lock `COMPLIANCE`
+  for 1 day, the signing key on, no `regions` in `collector_config`, and
+  `reader_role` in member B reached with an `ExternalId`.
+
+### What running it in GovCloud found
+
+Nothing crashed, and every collector reached its FIPS endpoint. Four results
+were wrong:
+
+| Defect | Seen live | Fix |
+|---|---|---|
+| With no `regions` configured, the default was `us-east-1`, so a GovCloud run (including the Lambda with the module's default `collector_config = {}`) sent GovCloud credentials to the commercial partition | found by the code audit, then reproduced: a collector in `us-east-1` with GovCloud credentials returned `UnrecognizedClientException` | the default is now the session's region (`AWS_DEFAULT_REGION` or the profile's; Lambda sets it). With no region at all the account gets an error record |
+| `aws.cloudtrail` hid the organization trail from a member account (`includeShadowTrails=False`) | member A failed HIGH "No logging multi-region trail" while the organization trail was logging it | shadow trails are counted; `GetTrailStatus` on the organization trail works from a member account |
+| `aws.iam_mfa` reported CRITICAL "Root account does not have MFA enabled" | in both accounts; the GovCloud root user can't sign in to the console or hold MFA ([AWS docs](https://docs.aws.amazon.com/govcloud-us/latest/UserGuide/govcloud-account-root-user.html)) | in GovCloud the root user is judged by its access keys (CRITICAL if present) |
+| `aws.identity_center` was `error` in a member account | `AccessDeniedException` on `sso:ListPermissionSets` for the organization's instance | `not_applicable`, naming the owning account, with a LOW finding for the delegated-administrator case |
+
+After the fixes, both CLI runs had 0 errors and every regional record was in
+`us-gov-west-1`. The Terraform module needed no change: the audit found every
+ARN built from `aws_partition`, and it planned (34 to add) and applied in
+GovCloud as written.
+
+### What the Lambda stack showed
+
+| Step | Result |
+|---|---|
+| Invoke `{"dry_run": true}` | both accounts, 44 records, 0 errors; member B through `reader_role` |
+| Invoke `{}` twice | both delivered to S3 and signed; the second names the first as `previous_run_id` |
+| As the account admin, delete the first manifest's version by `VersionId` | `AccessDenied because object protected by object lock` |
+| As the account admin, shorten its `COMPLIANCE` retention | `AccessDenied`; still retained until 2026-12-08T16:34Z |
+| `verify s3://<bucket>/evidence --key-id <signing key>` | `OK: 2 run(s) verified (manifest and evidence hashes, 2 signature(s), chain links)` |
+| The same, pinned to the wrong key | `2 problem(s)` |
+| Collector role, `iam simulate-principal-policy` | deletes, retention changes, `BypassGovernanceRetention` and `PutBucketPolicy` explicitly denied; IAM, KMS admin and EC2 actions implicitly denied |
+
+### What run 7 does not show
+
+The collector role's denials were simulated, not made as that role (run 5
+made them live in the commercial partition). The schedule, the missed-run
+alarm, delete-marker detection, auditor access, the HTTP sink and secret
+lookups were not run in GovCloud. GuardDuty, Security Hub, Config, Inspector
+and every resource-specific collector ran against accounts where those
+services are off or empty, so they proved `not_applicable` handling, not
+findings on real resources. Identity Center in a delegated administrator
+account was not tested. `us-gov-east-1` was collected from the CLI only.
+
+### Run 7 teardown
+
+Object Lock keeps the evidence until 2026-12-08T16:34Z. After that: empty
+the bucket's versions, `terraform state rm` the two `prevent_destroy` KMS
+keys, destroy, then schedule both keys for deletion.
 
 ## Run 6 (2026-12-02 to 2026-12-03): OIDC drift to a Terraform PR to signed evidence
 

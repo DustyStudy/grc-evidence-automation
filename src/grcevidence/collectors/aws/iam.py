@@ -46,7 +46,12 @@ class IamMfa(Collector):
 
     def collect(self, ctx: Context) -> Result:
         iam = ctx.client("iam")
-        root_mfa = iam.get_account_summary()["SummaryMap"].get("AccountMFAEnabled", 0) == 1
+        summary_map = iam.get_account_summary()["SummaryMap"]
+        root_mfa = summary_map.get("AccountMFAEnabled", 0) == 1
+        # The GovCloud root user cannot sign in to the console or hold MFA; access keys are
+        # its only credential, so judge root by those there.
+        govcloud = ctx.partition == "aws-us-gov"
+        root_keys = summary_map.get("AccountAccessKeysPresent", 0) == 1
         rows = credential_report(iam)
         all_users = [r for r in rows if r["user"] != ROOT]
         cap = ctx.params.max_items_per_check
@@ -55,14 +60,25 @@ class IamMfa(Collector):
         no_mfa = [r for r in console if r.get("mfa_active") != "true"]
 
         findings: list[Finding] = []
-        if not root_mfa:
+        if govcloud:
+            if root_keys:
+                findings.append(
+                    Finding("root", "GovCloud root user has access keys", Severity.CRITICAL)
+                )
+        elif not root_mfa:
             findings.append(
                 Finding("root", "Root account does not have MFA enabled", Severity.CRITICAL)
             )
         findings += [
             Finding(r["user"], "Console access enabled without MFA", Severity.HIGH) for r in no_mfa
         ]
-        resources = [resource("root", "AWS::::Account", root_mfa, mfa_active=root_mfa)]
+        if govcloud:
+            root = resource("root", "AWS::::Account", not root_keys, access_keys_present=root_keys)
+            root_text = f"GovCloud root (no console or MFA) access keys {'PRESENT' if root_keys else 'none'}"
+        else:
+            root = resource("root", "AWS::::Account", root_mfa, mfa_active=root_mfa)
+            root_text = f"Root MFA {'enabled' if root_mfa else 'DISABLED'}"
+        resources = [root]
         for r in users:
             has_console = r.get("password_enabled") == "true"
             has_mfa = r.get("mfa_active") == "true"
@@ -77,12 +93,12 @@ class IamMfa(Collector):
             )
         return Result(
             summary=(
-                f"Root MFA {'enabled' if root_mfa else 'DISABLED'}; "
-                f"{len(console) - len(no_mfa)}/{len(console)} console users have MFA"
+                f"{root_text}; {len(console) - len(no_mfa)}/{len(console)} console users have MFA"
             ),
             findings=findings,
             data={
-                "root_mfa_enabled": root_mfa,
+                "root_mfa_enabled": None if govcloud else root_mfa,
+                "root_access_keys_present": root_keys,
                 "iam_users": len(users),
                 "console_users": len(console),
                 "console_users_without_mfa": len(no_mfa),
