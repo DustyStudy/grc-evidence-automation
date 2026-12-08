@@ -1,0 +1,233 @@
+{
+  "run": 8,
+  "date_utc": "2026-12-08",
+  "partition": "aws-us-gov",
+  "region": "us-gov-west-1 (collection also us-gov-east-1)",
+  "use_fips_endpoint": true,
+  "accounts": {
+    "collector": "member A (masked)",
+    "reader_role": "member B (masked)",
+    "identity_center_owner": "management (masked)"
+  },
+  "revisions": {
+    "cli": "v0.5.0 wheel (8f8fea8), installed hash-pinned with requirements/requirements-runtime.txt",
+    "lambda_zip": "v0.5.0 release asset grc-evidence-lambda.zip (8f8fea8), sha256 80df173b6e9163ef0d9b3c36c65126c8581914f2565e36ed6465df3b3ed212c3",
+    "terraform_module": "deploy/terraform unchanged since 8f8fea8 (the run 7 stack, in place)"
+  },
+  "botocore": {
+    "cli": "1.43.98",
+    "lambda": "hash-locked requirements/requirements-lambda.txt (in the release zip)"
+  },
+  "steps": [
+    {
+      "id": "release.1",
+      "what": "gh attestation verify grc-evidence-lambda.zip and the wheel, --source-ref refs/tags/v0.5.0",
+      "expected": "both verify; signer is release.yml at the v0.5.0 tag",
+      "actual": "exit 0 for both; zip subject sha256 80df173b...; sourceRepositoryRef refs/tags/v0.5.0, digest 8f8fea84; signer .github/workflows/release.yml@refs/tags/v0.5.0",
+      "ok": true
+    },
+    {
+      "id": "lambda.1",
+      "what": "UpdateFunctionCode with the attested zip, as the account admin",
+      "expected": "deployed CodeSha256 equals the zip's sha256",
+      "actual": "CodeSha256 gN8XO26RY+8Nmzw2xlEmyFgZFPJWXjbtZGXfOz7SEsM= (base64 of 80df173b...); terraform state later took the same hash with no code change",
+      "ok": true
+    },
+    {
+      "id": "f3.1",
+      "what": "CLI in member A, aws.identity_center, identity_center_admin_account_ids unset",
+      "expected": "error, not not_applicable",
+      "actual": "[ERR ] Could not collect: AccessDeniedException",
+      "ok": true
+    },
+    {
+      "id": "f3.2",
+      "what": "CLI in member A, identity_center_admin_account_ids = [management]",
+      "expected": "not_applicable naming the management account",
+      "actual": "[N/A ] IAM Identity Center is administered from account <management>; this account is not in parameters.identity_center_admin_account_ids",
+      "ok": true
+    },
+    {
+      "id": "f3.3",
+      "what": "CLI in the management account, list unset",
+      "expected": "pass with the real permission sets",
+      "actual": "[PASS] 2 permission set(s), 1 administrator-equivalent; 4 assignment(s) of admin or unresolved permission sets, 0 admin to user(s) directly",
+      "ok": true
+    },
+    {
+      "id": "f3.4",
+      "what": "Identity Center delegated administrator account",
+      "expected": "tested in a delegated administrator account",
+      "actual": "not run: organizations list-delegated-administrators --service-principal sso.amazonaws.com returns none, and registering one is an Organizations change outside this run",
+      "ok": null
+    },
+    {
+      "id": "f3.5",
+      "what": "Lambda invoke {} with the list unset (run 20261208T141117931768Z-18dd9d47)",
+      "expected": "the Identity Center records of both member accounts are errors; the run is delivered and the invocation fails",
+      "actual": "74 records, error=2 (aws.identity_center AccessDeniedException in member A and member B), delivered to S3; the handler raised RuntimeError '2 evidence record(s) have status error'; the Errors alarm went to ALARM at 14:12Z",
+      "ok": true
+    },
+    {
+      "id": "f3.6",
+      "what": "Lambda invoke {} with the list set through collector_config (run 20261208T141636287919Z-70a763c2), after the owner's terraform apply",
+      "expected": "0 errors; not_applicable naming the management account",
+      "actual": "74 records: not_applicable=40, pass=13, fail=21, errors=0; signed; previous_run_id is the run above",
+      "ok": true
+    },
+    {
+      "id": "f4.1",
+      "what": "CLI library, aws.iam_mfa in member A; a botocore after-call hook removes AccountAccessKeysPresent from the real GetAccountSummary response",
+      "expected": "error, not pass",
+      "actual": "error: ValueError: GetAccountSummary did not report AccountAccessKeysPresent as 0 or 1",
+      "ok": true
+    },
+    {
+      "id": "f4.2",
+      "what": "the same without the hook",
+      "expected": "pass (GovCloud root has no access keys)",
+      "actual": "[PASS] GovCloud root (no console or MFA) access keys none; 0/0 console users have MFA",
+      "ok": true
+    },
+    {
+      "id": "f5.1",
+      "what": "no region anywhere: no regions in config, AWS_REGION/AWS_DEFAULT_REGION unset, an AWS config file whose profile has only credential_process; every HTTP request logged with botocore before-send",
+      "expected": "an error record before any STS call",
+      "actual": "aws.account_access error: ConfigError: no regions configured and no session region; set regions or AWS_DEFAULT_REGION; 0 HTTP requests",
+      "ok": true
+    },
+    {
+      "id": "f5.2",
+      "what": "the same with an account that has role_arn and external_id",
+      "expected": "the same error; no AssumeRole",
+      "actual": "the same ConfigError; 0 HTTP requests",
+      "ok": true
+    },
+    {
+      "id": "f10.1",
+      "what": "session region us-gov-west-1, regions [us-gov-east-1]",
+      "expected": "STS in the session region (same partition)",
+      "actual": "requests: https://sts.us-gov-west-1.amazonaws.com/ then https://iam.us-gov.amazonaws.com/ (x3); pass",
+      "ok": true
+    },
+    {
+      "id": "f10.2",
+      "what": "session region us-east-1 (commercial), regions [us-gov-west-1], GovCloud credentials",
+      "expected": "STS in the collection region; no commercial host",
+      "actual": "requests: https://sts.us-gov-west-1.amazonaws.com/ then https://iam.us-gov.amazonaws.com/ (x3); pass",
+      "ok": true
+    },
+    {
+      "id": "f10.3",
+      "what": "commercial partition, first region without an STS FIPS host",
+      "expected": "STS in the session region",
+      "actual": "not run: the commercial sandbox SSO session had expired; unit-tested only",
+      "ok": null
+    },
+    {
+      "id": "lambda.2",
+      "what": "us-gov-east-1 from the Lambda (regions [us-gov-west-1, us-gov-east-1] in GRC_CONFIG)",
+      "expected": "records for both regions in both accounts",
+      "actual": "per account: 15 records in us-gov-east-1, 15 in us-gov-west-1 and 7 global (37 per account, 74 per run); member B through reader_role",
+      "ok": true
+    },
+    {
+      "id": "schedule.1",
+      "what": "EventBridge rule cron(0 6 * * ? *)",
+      "expected": "one scheduled run on 2026-12-08",
+      "actual": "AWS/Events Invocations 1 in the 06:00Z hour, no FailedInvocations; run 20261208T060017144945Z-cd6ec8bc in S3, included in the verify below",
+      "ok": true
+    },
+    {
+      "id": "alarm.1",
+      "what": "missed-run alarm (hourly, 25 of 25 periods)",
+      "expected": "ALARM after 25 hours without a run",
+      "actual": "not run: 25 hours did not fit before Object Lock expiry and teardown; run 5 showed the same alarm fire and clear live in the commercial partition",
+      "ok": null
+    },
+    {
+      "id": "deny.1",
+      "what": "17 calls as the collector's function role from a temporary probe Lambda (deleted after): DeleteObject, DeleteObject with BypassGovernanceRetention, PutObjectRetention on a locked version, PutBucketPolicy, PutObject outside evidence/, GetObject of an evidence record, ScheduleKeyDeletion (30 days), PutKeyPolicy (the key's current policy), Sign RAW, iam CreateAccessKey, iam PutRolePolicy on its own role, secretsmanager GetSecretValue, ssm GetParameter WithDecryption, apigateway GetApiKeys includeValues, AssumeRole of the reader role with a wrong ExternalId, AssumeRole of another role in its account, organizations ListAccounts",
+      "expected": "all denied",
+      "actual": "all 17 AccessDenied/AccessDeniedException naming the function role. A first pass gave validation errors for PutObjectRetention, ScheduleKeyDeletion and PutKeyPolicy (missing key, 1-day window, invalid policy); a second pass with valid parameters got AccessDenied for all three. Every target was missing, locked or a no-op, so a wrong allow would change nothing",
+      "ok": true
+    },
+    {
+      "id": "deny.2",
+      "what": "ec2 RunInstances DryRun as the function role",
+      "expected": "UnauthorizedOperation",
+      "actual": "not settled: EC2 rejected the AMI ID (InvalidAMIID.Malformed) before authorization; other EC2 create calls were not run",
+      "ok": null
+    },
+    {
+      "id": "deny.3",
+      "what": "positive controls as the function role: ListBucket under evidence/, kms:Sign DIGEST ECDSA_SHA_256, GetCallerIdentity",
+      "expected": "allowed",
+      "actual": "allowed",
+      "ok": true
+    },
+    {
+      "id": "auditor.1",
+      "what": "terraform plan/apply (owner) adding auditor_principal_arns = [member A ReadOnly SSO role]; then pinned verify s3://<bucket>/evidence --key-id <signing key> as that role. Its ReadOnlyAccess policy has no kms:Decrypt or kms:Verify, so those come from the module's key-policy grants",
+      "expected": "OK for every run",
+      "actual": "plan 0 to add, 6 to change, 0 to destroy; OK: 5 run(s) verified (manifest and evidence hashes, 5 signature(s), chain links)",
+      "ok": true
+    },
+    {
+      "id": "auditor.2",
+      "what": "as the auditor: PutObject under evidence/, DeleteObject, kms:Sign DIGEST, ListObjectVersions outside evidence/",
+      "expected": "all denied",
+      "actual": "AccessDenied (kms:GenerateDataKey), AccessDenied, AccessDeniedException, AccessDenied",
+      "ok": true
+    },
+    {
+      "id": "deletemarker.1",
+      "what": "as the account admin, plain DeleteObject on the newest run's manifest.json (Object Lock COMPLIANCE)",
+      "expected": "succeeds as a delete marker",
+      "actual": "DeleteMarker true",
+      "ok": true
+    },
+    {
+      "id": "deletemarker.2",
+      "what": "pinned verify as the auditor",
+      "expected": "exit 1 naming the run",
+      "actual": "exit 1: TAMPERED/INCONSISTENT: 20261208T141636287919Z-70a763c2: deleted (manifest.json has a delete marker in S3); 1 problem(s)",
+      "ok": true
+    },
+    {
+      "id": "deletemarker.3",
+      "what": "remove the delete marker version, verify again",
+      "expected": "OK",
+      "actual": "exit 0: OK: 5 run(s) verified",
+      "ok": true
+    },
+    {
+      "id": "finding.1",
+      "what": "security group grc-run8-open-8443 (TCP 8443 from 0.0.0.0/0, tagged Run=8) in member A; CLI aws.network_exposure with sensitive_ports [22, 3389, 8443]",
+      "expected": "a HIGH finding on that group",
+      "actual": "[FAIL] 2 security group(s) examined; 1 expose sensitive ports to the internet: HIGH Port 8443/tcp open to the internet on sg-... (grc-run8-open-8443)",
+      "ok": true
+    },
+    {
+      "id": "finding.2",
+      "what": "bucket grc-run8-bpa-test-<account> with BlockPublicAcls and IgnorePublicAcls off, BlockPublicPolicy and RestrictPublicBuckets on; then a public GetObject bucket policy",
+      "expected": "the public policy is refused; aws.s3_security flags the partial block",
+      "actual": "PutBucketPolicy AccessDenied: public policies are prevented by the BlockPublicPolicy setting; [FAIL] HIGH Public access block is only partially enabled",
+      "ok": true
+    },
+    {
+      "id": "finding.3",
+      "what": "IAM user without MFA",
+      "expected": "a finding",
+      "actual": "not run: aws.iam_mfa judges console users only (a user with no password is not a finding), and the credential report generated at 14:08Z could not regenerate within 4 hours, so a new user would not appear before teardown",
+      "ok": null
+    },
+    {
+      "id": "cleanup.1",
+      "what": "delete the security group, the bucket and both probe Lambdas; search for Run=8 tags",
+      "expected": "nothing left",
+      "actual": "DescribeSecurityGroups InvalidGroup.NotFound; HeadBucket 404; GetFunction ResourceNotFound for each probe; resourcegroupstaggingapi Run=8 returns none",
+      "ok": true
+    }
+  ]
+}

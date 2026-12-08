@@ -1,12 +1,56 @@
 # Live deployment verification
 
-Seven live runs: run 7 is the first in AWS GovCloud (US), from the command line
+Eight live runs: run 8 takes the released v0.5.0 CLI and Lambda zip back to
+the run 7 GovCloud stack to prove the release-review fixes and the paths run 7
+skipped, run 7 is the first in AWS GovCloud (US), from the command line
 and as the Lambda stack, run 6 takes a GitHub OIDC trust drift from finding to Terraform
 PR to signed evidence with `grc-evidence tickets`, run 5 deploys the Lambda stack with Object Lock, a second
 account and the real schedule for two days, run 4 checks delete-marker
 detection and the new privileged-access attributes from the command line, run 3 repeats run 2 after
 the two bugs it found were fixed, run 2 covers KMS manifest signing and the
 hash chain, and run 1 is the first deployment of an earlier build.
+
+## Run 8 (2026-12-08): the v0.5.0 release in GovCloud
+
+The released v0.5.0 artifacts, run against the run 7 stack and accounts
+before its Object Lock expired: the wheel, installed hash-pinned, and the
+Lambda zip release asset, both checked with `gh attestation verify
+--source-ref refs/tags/v0.5.0` (signer `release.yml` at the tag, commit
+`8f8fea8`). Same organization, `aws-us-gov`, FIPS on, botocore 1.43.98 for
+the CLI. Dates are UTC. Account and key IDs are masked. Every step, with its
+expected and actual output, is in
+[`proof/govcloud-run8.json`](proof/govcloud-run8.json). No code changed.
+
+### The release-review fixes, live
+
+| Fix | Live check | Result |
+|---|---|---|
+| F3 | `aws.identity_center` in member A with `identity_center_admin_account_ids` unset, then set to the management account; the management account; the Lambda with the list unset, then set | unset: `error` (`AccessDeniedException`); set: `not_applicable` naming the management account; management: `pass`, 2 permission sets. The Lambda: 2 `error` records (both members) and a failed invocation, then 0 errors |
+| F4 | `aws.iam_mfa` on a real `GetAccountSummary` whose `AccountAccessKeysPresent` a botocore hook removed | `error` (`ValueError`), not `pass`; without the hook, `pass` |
+| F1/F5 | no region in the config, the environment or the profile (only `credential_process`); every HTTP request logged | `ConfigError` record and **0 requests**, with and without a `role_arn` |
+| F10 | session region `us-gov-west-1` collecting `us-gov-east-1`; session region `us-east-1` collecting `us-gov-west-1` | STS at `sts.us-gov-west-1` both times, never a commercial host |
+
+### The paths run 7 skipped
+
+| Check | Result |
+|---|---|
+| Deploy the published zip | `UpdateFunctionCode` with the attested zip; the deployed `CodeSha256` is its sha256, and the owner's `terraform apply` later recorded the same hash with no code change |
+| `us-gov-east-1` from the Lambda | `regions = [us-gov-west-1, us-gov-east-1]`: 74 records per run, 15 per region and 7 global for each account; member B through `reader_role`; signed and chained |
+| Schedule | `cron(0 6 * * ? *)` fired once on 2026-12-08 (EventBridge `Invocations` 1, no `FailedInvocations`); that run is in the bucket and passes `verify` |
+| Errors alarm | `ALARM` at 14:12 after the F3 run above failed, as designed |
+| Collector role denied, as that role | 17 calls from a temporary probe Lambda on the function role, all denied: deletes (with and without `BypassGovernanceRetention`), retention change on a locked version, bucket policy, writes outside `evidence/`, reading a record, key deletion, key policy, `RAW` signing, IAM writes, secrets, parameters, API keys, the reader role with a wrong `ExternalId`, another role, Organizations. Listing `evidence/`, `kms:Sign` over a digest and `GetCallerIdentity` allowed |
+| Auditor through `auditor_principal_arns` | the owner applied the module with member A's ReadOnly SSO role as auditor (6 in-place changes). That role's `ReadOnlyAccess` has no `kms:Decrypt` or `kms:Verify`, so the module's grants carry them: pinned `verify` OK on 5 runs, 5 signatures. Writing, deleting, signing and listing versions outside `evidence/` denied |
+| Delete marker | a plain `DeleteObject` on the newest manifest left a marker; `verify` as the auditor exited 1 naming that run; with the marker removed it passed again |
+| Real findings | a security group with TCP 8443 open to `0.0.0.0/0` (8443 added to `sensitive_ports`): HIGH `Port 8443/tcp open to the internet`. A bucket with the ACL blocks off and the policy blocks on: a public bucket policy was refused by `BlockPublicPolicy`, and `aws.s3_security` gave HIGH `Public access block is only partially enabled`. Both deleted in the same run; nothing tagged for it is left |
+
+### What run 8 does not show
+
+- **The missed-run alarm.** It needs 25 hours without a run, which didn't fit before teardown. Run 5 showed it fire and clear live.
+- **A delegated Identity Center administrator.** The organization has none.
+- **F10 in the commercial partition.** The sandbox sign-in had expired, so this is unit-tested only.
+- **A user without MFA.** `aws.iam_mfa` judges console users only. Also, the credential report regenerates at most every 4 hours, too late for a new user to appear.
+- **F2 and F6.** The organization trail was readable and was not throttled, so these stay unit-tested.
+- **The EC2 denial.** The probe's `RunInstances` dry run failed AMI validation before authorization.
 
 ## Run 7 (2026-12-07): AWS GovCloud (US), the CLI and the Lambda stack
 
