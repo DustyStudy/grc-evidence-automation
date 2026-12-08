@@ -18,7 +18,7 @@ Status values: PASS, FAIL, OPEN (not yet run), BLOCKED (needs the owner), N/A.
 | R8 | CI on the release commit | Every ci.yml job green | PASS | CI green on `90506fc` (PR #79 head, 25/25 checks) and on `8f8fea8` (the merge commit, tagged `v0.5.0`), run 47880882929 |
 | R9 | Security scans on the release commit | CodeQL, Security Scan, Scorecard green; dependency review green on the PR; 0 open code-scanning, Dependabot and secret-scanning alerts | PASS | CodeQL, Security Scan, Dependency Review green on `90506fc`; CodeQL, Security Scan, Scorecard green on `8f8fea8`. 0 open code-scanning, Dependabot and secret-scanning alerts on 2026-12-07 |
 | R10 | Independent review of the v0.4.0..RC diff | Every confirmed finding fixed with a regression test, or recorded below as accepted risk | PASS | F1-F10 below, all fixed with regression tests |
-| R11 | GovCloud live | CLI and Lambda stack run in `aws-us-gov` with FIPS | PASS (at `0b749fd`) | docs/live-deployment-verification.md run 7. The review fixes (F1-F10) are unit-tested only |
+| R11 | GovCloud live | CLI and Lambda stack run in `aws-us-gov` with FIPS | PASS (at `0b749fd`) | docs/live-deployment-verification.md run 7. Run 8 (2026-12-08) ran the released v0.5.0 wheel and Lambda zip and proved F1, F3, F4 (injected missing field), F5 and F10 live; F2, F6, F7 and commercial-partition F10 are unit-tested only |
 | R12 | Version and changelog | `pyproject.toml` and `grcevidence.__version__` say 0.5.0; CHANGELOG has a dated `[0.5.0]` section | PASS | pyproject 0.5.0, `__version__` 0.5.0, CHANGELOG `[0.5.0] - 2026-12-07` with compare links |
 | R13 | README | Documents the region default, GovCloud behaviour, `identity_center_admin_account_ids`, current test results | PASS | GovCloud paragraph under FIPS endpoints, parameters example, Development results |
 | R14 | Release gates | `release` environment requires reviewer DustyStudy, admins cannot bypass; tag rulesets active | PASS | gh api 2026-12-07: reviewer DustyStudy, can_admins_bypass false; `Protect release tags`, `Restrict release tag creation`, `protect-default-branch` active |
@@ -46,7 +46,7 @@ Reviews: Opus reviewer on PR 78 (before merge), Codex (gpt-6.2-astra) release re
 ### Residual risks for the owner
 
 - **Identity Center in a member account is an `error` until `identity_center_admin_account_ids` is set.** That is deliberate: without the list the tool can't tell a member from a misconfigured delegated administrator.
-- **The review fixes were not run live.** Run 7 ran `0b749fd`; F3-F10 change error paths and are covered by unit tests.
+- **Some review fixes were not run live.** Run 7 ran `0b749fd`. Run 8 ran the release and proved F1, F3, F4, F5 and F10 in GovCloud. F2, F6, F7 and F10 in the commercial partition are covered by unit tests only.
 
 ## Decisions
 
@@ -55,7 +55,7 @@ Reviews: Opus reviewer on PR 78 (before merge), Codex (gpt-6.2-astra) release re
 
 ## Mocked or not run live
 
-- F1-F10 are covered by unit tests with stub clients; not run against AWS.
+- F1-F10 are covered by unit tests with stub clients. Run 8 ran F1, F3, F4, F5 and F10 against AWS GovCloud; F2, F6, F7 and commercial-partition F10 were not run against AWS.
 - Symlink and file-mode tests skip on Windows and run on Linux/macOS CI.
 
 ## Next step

@@ -2,7 +2,7 @@
 
 Eight live runs: run 8 takes the released v0.5.0 CLI and Lambda zip back to
 the run 7 GovCloud stack to prove the release-review fixes and the paths run 7
-skipped, run 7 is the first in AWS GovCloud (US), from the command line
+skipped; run 7 is the first in AWS GovCloud (US), from the command line
 and as the Lambda stack, run 6 takes a GitHub OIDC trust drift from finding to Terraform
 PR to signed evidence with `grc-evidence tickets`, run 5 deploys the Lambda stack with Object Lock, a second
 account and the real schedule for two days, run 4 checks delete-marker
@@ -26,8 +26,8 @@ expected and actual output, is in
 | Fix | Live check | Result |
 |---|---|---|
 | F3 | `aws.identity_center` in member A with `identity_center_admin_account_ids` unset, then set to the management account; the management account; the Lambda with the list unset, then set | unset: `error` (`AccessDeniedException`); set: `not_applicable` naming the management account; management: `pass`, 2 permission sets. The Lambda: 2 `error` records (both members) and a failed invocation, then 0 errors |
-| F4 | `aws.iam_mfa` on a real `GetAccountSummary` whose `AccountAccessKeysPresent` a botocore hook removed | `error` (`ValueError`), not `pass`; without the hook, `pass` |
-| F1/F5 | no region in the config, the environment or the profile (only `credential_process`); every HTTP request logged | `ConfigError` record and **0 requests**, with and without a `role_arn` |
+| F4 | `aws.iam_mfa` on a real `GetAccountSummary` whose `AccountAccessKeysPresent` a botocore hook removed (the missing field is injected; AWS returned it) | `error` (`ValueError`), not `pass`; without the hook, `pass` |
+| F1/F5 | no region in the config, the environment or the profile (only `credential_process`); every request from the tool's session logged | `ConfigError` record and **0 requests from the tool's session**, with and without a `role_arn` |
 | F10 | session region `us-gov-west-1` collecting `us-gov-east-1`; session region `us-east-1` collecting `us-gov-west-1` | STS at `sts.us-gov-west-1` both times, never a commercial host |
 
 ### The paths run 7 skipped
@@ -38,24 +38,50 @@ expected and actual output, is in
 | `us-gov-east-1` from the Lambda | `regions = [us-gov-west-1, us-gov-east-1]`: 74 records per run, 15 per region and 7 global for each account; member B through `reader_role`; signed and chained |
 | Schedule | `cron(0 6 * * ? *)` fired once on 2026-12-08 (EventBridge `Invocations` 1, no `FailedInvocations`); that run is in the bucket and passes `verify` |
 | Errors alarm | `ALARM` at 14:12 after the F3 run above failed, as designed |
-| Collector role denied, as that role | 17 calls from a temporary probe Lambda on the function role, all denied: deletes (with and without `BypassGovernanceRetention`), retention change on a locked version, bucket policy, writes outside `evidence/`, reading a record, key deletion, key policy, `RAW` signing, IAM writes, secrets, parameters, API keys, the reader role with a wrong `ExternalId`, another role, Organizations. Listing `evidence/`, `kms:Sign` over a digest and `GetCallerIdentity` allowed |
+| Collector role denied, as that role | 16 calls from two temporary probe Lambdas on the function role, all denied: delete, retention change on a locked version, bucket policy, writes outside `evidence/`, reading a record, key deletion, key policy, `RAW` signing, IAM writes, secrets, parameters, API keys, the reader role with a wrong `ExternalId`, another role, Organizations. Listing `evidence/`, `kms:Sign` over a digest and `GetCallerIdentity` allowed. A version delete with `BypassGovernanceRetention` on a missing version was refused naming `s3:ListBucketVersions`, so it doesn't prove the bypass is denied |
 | Auditor through `auditor_principal_arns` | the owner applied the module with member A's ReadOnly SSO role as auditor (6 in-place changes). That role's `ReadOnlyAccess` has no `kms:Decrypt` or `kms:Verify`, so the module's grants carry them: pinned `verify` OK on 5 runs, 5 signatures. Writing, deleting, signing and listing versions outside `evidence/` denied |
 | Delete marker | a plain `DeleteObject` on the newest manifest left a marker; `verify` as the auditor exited 1 naming that run; with the marker removed it passed again |
 | Real findings | a security group with TCP 8443 open to `0.0.0.0/0` (8443 added to `sensitive_ports`): HIGH `Port 8443/tcp open to the internet`. A bucket with the ACL blocks off and the policy blocks on: a public bucket policy was refused by `BlockPublicPolicy`, and `aws.s3_security` gave HIGH `Public access block is only partially enabled`. Both deleted in the same run; nothing tagged for it is left |
 
+### Final collection and the diff against run 7
+
+After the applied configuration (a fresh `terraform plan` showed no changes),
+the released Lambda ran once more: run `20261208T142933130381Z-1a88d8e7`.
+
+- **Lambda run:** both members and both regions, 74 records (40 `not_applicable`, 13 `pass`, 21 `fail`, 0 errors), signed, chained to the run before it.
+- **Verify:** a pinned `verify` as the auditor passed on all 6 runs in the bucket.
+- **Object Lock:** the manifest is `COMPLIANCE`-locked until 2026-12-09 14:30 and encrypted with `aws:kms`.
+- **Management account:** the CLI collected it in both regions, 37 records with 0 errors, and its local run verifies.
+- **Log-archive account:** not collected.
+
+Compared with run 7's last Lambda run (44 records, `us-gov-west-1` only), every difference has a cause, and none is a bug:
+
+| Change | Cause |
+|---|---|
+| 30 new `us-gov-east-1` records: `fail` for Config recorder, EBS default encryption, GuardDuty/Security Hub and flow logs (the same as `us-gov-west-1`); `not_applicable` for empty services; `pass` for security groups | `regions` now includes `us-gov-east-1` |
+| `aws.identity_center` in `us-gov-east-1`: `not_applicable`, no instance there | the instance lives in `us-gov-west-1` |
+| `aws.identity_center` in `us-gov-west-1`: still `not_applicable`, the summary now names `parameters.identity_center_admin_account_ids` | the F3 fix: `not_applicable` only for accounts outside the list, which is now set |
+| `aws.cloudtrail` in both members: `fail` -> `pass`, 2 trails -> 1; the MEDIUM "Log-file integrity validation is disabled" is gone | the single-region per-account trail `CloudTrail-<id>` was removed in the govcloud-org trail cleanup; the organization trail remains |
+| `aws.s3_security`: member A 3 -> 2 buckets, member B 1 -> 0 | that trail's `cloudtrail-<id>` bucket was removed with it |
+| `aws.iam_privileged_access`: principals examined, member A 16 -> 18 and member B 15 -> 16; the admin roles are unchanged | in member A, the ReadOnly SSO role (govcloud-org, 2026-12-08 02:07) and the API Gateway service-linked role (2026-12-07 23:38). Member B was not listed, since this session may not read it; the ReadOnly role is the likely cause |
+
 The bucket's default 1-day `COMPLIANCE` retention applies to every new run, so
-the 06:00 scheduled run and run 8's runs are locked until 2026-12-09 06:00 and
-14:17, and the run 7 teardown waits for them (the schedule keeps adding a
+the 06:00 scheduled run and run 8's runs are locked until 2026-12-09 06:00 to
+14:30, and the run 7 teardown waits for them (the schedule keeps adding a
 locked run each day until it is disabled).
 
 ### What run 8 does not show
 
-- **The missed-run alarm.** It needs 25 hours without a run, which didn't fit before teardown. Run 5 showed it fire and clear live.
+These paths have still never run live:
+
+- **The missed-run alarm in GovCloud.** It needs 25 hours without a run, which didn't fit before teardown. Run 5 showed it fire and clear in the commercial partition.
 - **A delegated Identity Center administrator.** The organization has none.
-- **F10 in the commercial partition.** The sandbox sign-in had expired, so this is unit-tested only.
+- **F10 in the commercial partition** (STS in the session region when the first region has no STS FIPS host). The sandbox sign-in had expired, so this is unit-tested only.
+- **AWS itself leaving out `AccountAccessKeysPresent` (F4).** The missing field was injected into a real response.
 - **A user without MFA.** `aws.iam_mfa` judges console users only. Also, the credential report regenerates at most every 4 hours, too late for a new user to appear.
-- **F2 and F6.** The organization trail was readable and was not throttled, so these stay unit-tested.
-- **The EC2 denial.** The probe's `RunInstances` dry run failed AMI validation before authorization.
+- **F2, F6 and F7** (unreadable or throttled organization trail; a skipped plus an empty Identity Center instance). The organization trail was readable and not throttled, and the organization has one instance, so these stay unit-tested. F8 and F9 were fixture and doc fixes, with nothing to run.
+- **Some collector-role denials.** The EC2 dry run failed AMI validation before authorization, and the `BypassGovernanceRetention` version delete hit a listing check first.
+- **The log-archive account, the HTTP sink and secret lookups.**
 
 ## Run 7 (2026-12-07): AWS GovCloud (US), the CLI and the Lambda stack
 
