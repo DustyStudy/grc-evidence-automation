@@ -43,6 +43,11 @@ expected and actual output, is in
 | Delete marker | a plain `DeleteObject` on the newest manifest left a marker; `verify` as the auditor exited 1 naming that run; with the marker removed it passed again |
 | Real findings | a security group with TCP 8443 open to `0.0.0.0/0` (8443 added to `sensitive_ports`): HIGH `Port 8443/tcp open to the internet`. A bucket with the ACL blocks off and the policy blocks on: a public bucket policy was refused by `BlockPublicPolicy`, and `aws.s3_security` gave HIGH `Public access block is only partially enabled`. Both deleted in the same run; nothing tagged for it is left |
 
+The bucket's default 1-day `COMPLIANCE` retention applies to every new run, so
+the 06:00 scheduled run and run 8's runs are locked until 2026-12-09 06:00 and
+14:17, and the run 7 teardown waits for them (the schedule keeps adding a
+locked run each day until it is disabled).
+
 ### What run 8 does not show
 
 - **The missed-run alarm.** It needs 25 hours without a run, which didn't fit before teardown. Run 5 showed it fire and clear live.
