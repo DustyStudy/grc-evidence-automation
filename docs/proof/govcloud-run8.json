@@ -135,7 +135,7 @@
       "id": "schedule.1",
       "what": "EventBridge rule cron(0 6 * * ? *)",
       "expected": "one scheduled run on 2026-12-08",
-      "actual": "AWS/Events Invocations 1 in the 06:00Z hour, no FailedInvocations; run 20261208T060017144945Z-cd6ec8bc in S3, included in the verify below",
+      "actual": "AWS/Events Invocations 1 in the 06:00Z hour, no FailedInvocations; run 20261208T060017144945Z-cd6ec8bc in S3, included in the verify below; that run used the run 7 build, before the release zip was deployed",
       "ok": true
     },
     {
@@ -149,7 +149,7 @@
       "id": "deny.1",
       "what": "16 calls as the collector's function role from two temporary probe Lambdas (deleted after): DeleteObject, PutObjectRetention on a locked version, PutBucketPolicy, PutObject outside evidence/, GetObject of an evidence record, ScheduleKeyDeletion (30 days), PutKeyPolicy (the key's current policy), Sign RAW, iam CreateAccessKey, iam PutRolePolicy on its own role, secretsmanager GetSecretValue, ssm GetParameter WithDecryption, apigateway GetApiKeys includeValues, AssumeRole of the reader role with a wrong ExternalId, AssumeRole of another role in its account, organizations ListAccounts",
       "expected": "all denied",
-      "actual": "all 16 AccessDenied/AccessDeniedException (15 name the function role; organizations:ListAccounts says 'You don't have permissions to access this resource.'). A first pass gave validation errors for PutObjectRetention, ScheduleKeyDeletion and PutKeyPolicy (missing key, 1-day window, invalid policy); a second pass with valid parameters got AccessDenied for all three. Every target was missing, locked or a no-op, so a wrong allow would change nothing",
+      "actual": "all 16 AccessDenied/AccessDeniedException (15 name the function role; organizations:ListAccounts says 'You don't have permissions to access this resource.'). A first pass gave validation errors for PutObjectRetention, ScheduleKeyDeletion and PutKeyPolicy (missing key, 1-day window, invalid policy); a second pass with valid parameters got AccessDenied for all three. Targets were missing, locked or no-ops where possible; two were not: the 30-day ScheduleKeyDeletion on the live evidence key (the runner would have cancelled it and re-enabled the key) and the PutObject outside evidence/ (it would have created an object). Neither was allowed",
       "ok": true
     },
     {
@@ -175,7 +175,7 @@
     },
     {
       "id": "auditor.1",
-      "what": "terraform plan/apply (owner) adding auditor_principal_arns = [member A ReadOnly SSO role]; then pinned verify s3://<bucket>/evidence --key-id <signing key> as that role. Its ReadOnlyAccess policy has no kms:Decrypt or kms:Verify, so those come from the module's key-policy grants",
+      "what": "terraform plan/apply (owner) adding auditor_principal_arns = [member A ReadOnly SSO role]; then pinned verify s3://<bucket>/evidence --key-id <signing key> as that role. The role also has its own permission-set policies and verify was not tried before the grants, so the run does not show the grants alone enable the read",
       "expected": "OK for every run",
       "actual": "plan 0 to add, 6 to change, 0 to destroy; OK: 5 run(s) verified (manifest and evidence hashes, 5 signature(s), chain links)",
       "ok": true
@@ -184,7 +184,7 @@
       "id": "auditor.2",
       "what": "as the auditor: PutObject under evidence/, DeleteObject, kms:Sign DIGEST, ListObjectVersions outside evidence/",
       "expected": "all denied",
-      "actual": "AccessDenied (kms:GenerateDataKey), AccessDenied, AccessDeniedException, AccessDenied",
+      "actual": "AccessDenied (kms:GenerateDataKey), AccessDenied, AccessDeniedException, AccessDenied; PutObject failed on kms:GenerateDataKey, so the s3:PutObject denial itself was not reached",
       "ok": true
     },
     {
@@ -275,7 +275,7 @@
       "id": "diff.1",
       "what": "final run vs run 7's last Lambda run (20261207T163412450230Z-fbebea2c), per collector/account/region",
       "expected": "every change explained",
-      "actual": "44 -> 74 records. +30 us-gov-east-1 records (regions config). identity_center us-gov-west-1 stays not_applicable with the F3 summary naming identity_center_admin_account_ids; us-gov-east-1 not_applicable (no instance). cloudtrail fail -> pass in both members: the per-account single-region trail CloudTrail-<id> without log validation is gone (govcloud-org trail cleanup). s3_security buckets 3 -> 2 and 1 -> 0: that trail's bucket is gone. iam_privileged_access principals 16 -> 18 and 15 -> 16, admin roles unchanged: in member A the ReadOnly SSO role (2026-12-08 02:07) and the API Gateway service-linked role (2026-12-07 23:38); member B not listed (outside this session's profiles), likely the ReadOnly role. No bug",
+      "actual": "44 -> 74 records. +30 us-gov-east-1 records (regions config). identity_center us-gov-west-1 stays not_applicable with the F3 summary naming identity_center_admin_account_ids; us-gov-east-1 not_applicable (no instance). cloudtrail fail -> pass in both members: the per-account single-region trail CloudTrail-<id> without log validation is gone (govcloud-org trail cleanup). s3_security buckets 3 -> 2 and 1 -> 0: that trail's bucket is gone. iam_privileged_access principals 16 -> 18 and 15 -> 16, admin roles unchanged: in member A the ReadOnly SSO role (2026-12-08 02:07) and the API Gateway service-linked role (2026-12-07 23:38); member B's added principal not identified (outside this session's profiles); the ReadOnly role is a hypothesis. No difference points to a code bug",
       "ok": true
     }
   ]

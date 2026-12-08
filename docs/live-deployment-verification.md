@@ -36,10 +36,10 @@ expected and actual output, is in
 |---|---|
 | Deploy the published zip | `UpdateFunctionCode` with the attested zip; the deployed `CodeSha256` is its sha256, and the owner's `terraform apply` later recorded the same hash with no code change |
 | `us-gov-east-1` from the Lambda | `regions = [us-gov-west-1, us-gov-east-1]`: 74 records per run, 15 per region and 7 global for each account; member B through `reader_role`; signed and chained |
-| Schedule | `cron(0 6 * * ? *)` fired once on 2026-12-08 (EventBridge `Invocations` 1, no `FailedInvocations`); that run is in the bucket and passes `verify` |
+| Schedule | `cron(0 6 * * ? *)` fired once on 2026-12-08 (EventBridge `Invocations` 1, no `FailedInvocations`); that run is in the bucket and passes `verify`. It ran the run 7 build, before the release zip was deployed; the release zip ran only from manual invocations |
 | Errors alarm | `ALARM` at 14:12 after the F3 run above failed, as designed |
 | Collector role denied, as that role | 16 calls from two temporary probe Lambdas on the function role, all denied: delete, retention change on a locked version, bucket policy, writes outside `evidence/`, reading a record, key deletion, key policy, `RAW` signing, IAM writes, secrets, parameters, API keys, the reader role with a wrong `ExternalId`, another role, Organizations. Listing `evidence/`, `kms:Sign` over a digest and `GetCallerIdentity` allowed. A version delete with `BypassGovernanceRetention` on a missing version was refused naming `s3:ListBucketVersions`, so it doesn't prove the bypass is denied |
-| Auditor through `auditor_principal_arns` | the owner applied the module with member A's ReadOnly SSO role as auditor (6 in-place changes). That role's `ReadOnlyAccess` has no `kms:Decrypt` or `kms:Verify`, so the module's grants carry them: pinned `verify` OK on 5 runs, 5 signatures. Writing, deleting, signing and listing versions outside `evidence/` denied |
+| Auditor through `auditor_principal_arns` | the owner applied the module with member A's ReadOnly SSO role as auditor (6 in-place changes). After the grants, a pinned `verify` as that role was OK on 5 runs, 5 signatures. The role also has its own permission-set policies, and verify wasn't tried before the grants, so the run doesn't show the grants alone are what let it read. Deleting, `kms:Sign` and listing versions outside `evidence/` were denied. Its `PutObject` failed on `kms:GenerateDataKey`, so the S3 write denial itself wasn't reached |
 | Delete marker | a plain `DeleteObject` on the newest manifest left a marker; `verify` as the auditor exited 1 naming that run; with the marker removed it passed again |
 | Real findings | a security group with TCP 8443 open to `0.0.0.0/0` (8443 added to `sensitive_ports`): HIGH `Port 8443/tcp open to the internet`. A bucket with the ACL blocks off and the policy blocks on: a public bucket policy was refused by `BlockPublicPolicy`, and `aws.s3_security` gave HIGH `Public access block is only partially enabled`. Both deleted in the same run; nothing tagged for it is left |
 
@@ -54,7 +54,7 @@ the released Lambda ran once more: run `20261208T142933130381Z-1a88d8e7`.
 - **Management account:** the CLI collected it in both regions, 37 records with 0 errors, and its local run verifies.
 - **Log-archive account:** not collected.
 
-Compared with run 7's last Lambda run (44 records, `us-gov-west-1` only), every difference has a cause, and none is a bug:
+Compared with run 7's last Lambda run (44 records, `us-gov-west-1` only), every difference below is explained by a configuration or account change, except member B's one added principal, which is likely but unconfirmed. None points to a code bug:
 
 | Change | Cause |
 |---|---|
@@ -63,7 +63,7 @@ Compared with run 7's last Lambda run (44 records, `us-gov-west-1` only), every 
 | `aws.identity_center` in `us-gov-west-1`: still `not_applicable`, the summary now names `parameters.identity_center_admin_account_ids` | the F3 fix: `not_applicable` only for accounts outside the list, which is now set |
 | `aws.cloudtrail` in both members: `fail` -> `pass`, 2 trails -> 1; the MEDIUM "Log-file integrity validation is disabled" is gone | the single-region per-account trail `CloudTrail-<id>` was removed in the govcloud-org trail cleanup; the organization trail remains |
 | `aws.s3_security`: member A 3 -> 2 buckets, member B 1 -> 0 | that trail's `cloudtrail-<id>` bucket was removed with it |
-| `aws.iam_privileged_access`: principals examined, member A 16 -> 18 and member B 15 -> 16; the admin roles are unchanged | in member A, the ReadOnly SSO role (govcloud-org, 2026-12-08 02:07) and the API Gateway service-linked role (2026-12-07 23:38). Member B was not listed, since this session may not read it; the ReadOnly role is the likely cause |
+| `aws.iam_privileged_access`: principals examined, member A 16 -> 18 and member B 15 -> 16; the admin roles are unchanged | in member A, the ReadOnly SSO role (govcloud-org, 2026-12-08 02:07) and the API Gateway service-linked role (2026-12-07 23:38). Member B's added principal was not identified; the ReadOnly role is a hypothesis |
 
 The bucket's default 1-day `COMPLIANCE` retention applies to every new run, so
 the 06:00 scheduled run and run 8's runs are locked until 2026-12-09 06:00 to
@@ -82,6 +82,8 @@ These paths have still never run live:
 - **F2, F6 and F7** (unreadable or throttled organization trail; a skipped plus an empty Identity Center instance). The organization trail was readable and not throttled, and the organization has one instance, so these stay unit-tested. F8 and F9 were fixture and doc fixes, with nothing to run.
 - **Some collector-role denials.** The EC2 dry run failed AMI validation before authorization, and the `BypassGovernanceRetention` version delete hit a listing check first.
 - **The log-archive account, the HTTP sink and secret lookups.**
+- **The release zip from the schedule.** The 06:00 scheduled run used the run 7 build.
+- **Findings from populated services.** GuardDuty, Security Hub, Config, Inspector and the other service collectors ran against accounts where those services are off or empty. The only real-resource findings were the test security group and the test bucket.
 
 ## Run 7 (2026-12-07): AWS GovCloud (US), the CLI and the Lambda stack
 
@@ -146,7 +148,10 @@ account was not tested. `us-gov-east-1` was collected from the CLI only.
 
 ### Run 7 teardown
 
-Object Lock keeps the evidence until 2026-12-08T16:34Z. After that: empty
+Object Lock kept run 7's evidence until 2026-12-08T16:34Z, but the later
+scheduled run and run 8's runs are locked until 2026-12-09T14:30:06Z, and the
+enabled schedule adds a locked run each day. Disable the schedule, and check the
+newest retained version's retain-until date before cleanup. After that: empty
 the bucket's versions, `terraform state rm` the two `prevent_destroy` KMS
 keys, destroy, then schedule both keys for deletion.
 
