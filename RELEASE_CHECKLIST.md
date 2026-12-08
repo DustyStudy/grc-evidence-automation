@@ -18,13 +18,13 @@ Status values: PASS, FAIL, OPEN (not yet run), BLOCKED (needs the owner), N/A.
 | R8 | CI on the release commit | Every ci.yml job green | PASS | CI green on `90506fc` (PR #79 head, 25/25 checks) and on `8f8fea8` (the merge commit, tagged `v0.5.0`), run 47880882929 |
 | R9 | Security scans on the release commit | CodeQL, Security Scan, Scorecard green; dependency review green on the PR; 0 open code-scanning, Dependabot and secret-scanning alerts | PASS | CodeQL, Security Scan, Dependency Review green on `90506fc`; CodeQL, Security Scan, Scorecard green on `8f8fea8`. 0 open code-scanning, Dependabot and secret-scanning alerts on 2026-12-07 |
 | R10 | Independent review of the v0.4.0..RC diff | Every confirmed finding fixed with a regression test, or recorded below as accepted risk | PASS | F1-F10 below, all fixed with regression tests |
-| R11 | GovCloud live | CLI and Lambda stack run in `aws-us-gov` with FIPS | PASS (at `0b749fd`) | docs/live-deployment-verification.md run 7. The review fixes (F1-F10) are unit-tested only |
+| R11 | GovCloud live | CLI and Lambda stack run in `aws-us-gov` with FIPS | PASS (at `0b749fd`; release `8f8fea8` in run 8) | docs/live-deployment-verification.md runs 7 and 8. Run 8 (2026-12-08) ran the released v0.5.0 wheel and Lambda zip and exercised these fixes in GovCloud: F3 in member and management accounts (not a delegated administrator); F4 with the field stripped from a real response; F1/F5 with no region (0 requests from the tool); F10's GovCloud routing. F2, F6, F7 and commercial-partition F10 are unit-tested only |
 | R12 | Version and changelog | `pyproject.toml` and `grcevidence.__version__` say 0.5.0; CHANGELOG has a dated `[0.5.0]` section | PASS | pyproject 0.5.0, `__version__` 0.5.0, CHANGELOG `[0.5.0] - 2026-12-07` with compare links |
 | R13 | README | Documents the region default, GovCloud behaviour, `identity_center_admin_account_ids`, current test results | PASS | GovCloud paragraph under FIPS endpoints, parameters example, Development results |
 | R14 | Release gates | `release` environment requires reviewer DustyStudy, admins cannot bypass; tag rulesets active | PASS | gh api 2026-12-07: reviewer DustyStudy, can_admins_bypass false; `Protect release tags`, `Restrict release tag creation`, `protect-default-branch` active |
 | R15 | Merge to main | Release PR merged | PASS | PR #79 merged by squash as `8f8fea8` |
 | R16 | Publish | Tag `v0.5.0` pushed, release workflow approved and green, attestations verify | PASS | Tag `v0.5.0` -> `8f8fea8` (on main), pushed by the owner; release run 47880965684 green, published 2026-12-07T17:40:24Z, immutable. `gh attestation verify --source-ref refs/tags/v0.5.0 --signer-workflow .../release.yml` passes for the Lambda zip, wheel, sdist and SBOM; certificates name `8f8fea8` and `release.yml@refs/tags/v0.5.0` |
-| R17 | AWS cleanup | Run 7 stack destroyed | BLOCKED | Object Lock holds the evidence until 2026-12-08T16:34Z; then empty versions, `state rm` the two `prevent_destroy` keys, destroy, schedule key deletion |
+| R17 | AWS cleanup | Run 7 stack destroyed | BLOCKED | Object Lock holds the evidence until 2026-12-09T14:30:06Z (run 8 and the 06:00 scheduled run; the enabled schedule adds a locked run daily, so disable it and check the newest retain-until date first); then empty versions, `state rm` the two `prevent_destroy` keys, destroy, schedule key deletion |
 
 ## Findings
 
@@ -46,7 +46,7 @@ Reviews: Opus reviewer on PR 78 (before merge), Codex (gpt-6.2-astra) release re
 ### Residual risks for the owner
 
 - **Identity Center in a member account is an `error` until `identity_center_admin_account_ids` is set.** That is deliberate: without the list the tool can't tell a member from a misconfigured delegated administrator.
-- **The review fixes were not run live.** Run 7 ran `0b749fd`; F3-F10 change error paths and are covered by unit tests.
+- **Some review fixes were not run live.** Run 7 ran `0b749fd`. Run 8 ran the release and exercised F1, F3, F4, F5 and F10 in GovCloud, with these limits: F3 not in a delegated administrator, F4 by an injected missing field, F1/F5 with no AWS request. F2, F6, F7 and F10 in the commercial partition are covered by unit tests only.
 
 ## Decisions
 
@@ -55,9 +55,9 @@ Reviews: Opus reviewer on PR 78 (before merge), Codex (gpt-6.2-astra) release re
 
 ## Mocked or not run live
 
-- F1-F10 are covered by unit tests with stub clients; not run against AWS.
+- F1-F10 are covered by unit tests with stub clients. Run 8 exercised F3, F4 (injected field) and F10 against AWS GovCloud, and F1/F5 with the released runner and no region (no request sent); F2, F6, F7, the F3 delegated-administrator case and commercial-partition F10 were not run against AWS.
 - Symlink and file-mode tests skip on Windows and run on Linux/macOS CI.
 
 ## Next step
 
-v0.5.0 is released. Open: R17, tear down the run 7 stack after 2026-12-08T16:34Z (Object Lock), then mark it PASS.
+v0.5.0 is released. Open: R17, disable the schedule, then tear down the run 7 stack after the newest evidence's retain-until date (2026-12-09T14:30:06Z as of run 8), then mark it PASS.
