@@ -158,7 +158,8 @@ schedule was disabled on 2026-12-08 to stop it adding locked runs. On
 - the two `prevent_destroy` KMS keys were removed from Terraform state;
 - 32 resources were destroyed from a saved plan (0 to add, 0 to change), in the
   member account and the security account;
-- both keys were scheduled for deletion with a 7-day window.
+- both keys were scheduled for deletion with a 7-day window; both read back
+  `PendingDeletion`, due 2026-12-16 14:48Z.
 
 Afterwards the state was empty, and the buckets, the Lambda function and the
 `GrcEvidenceReader` role in the security account no longer existed.

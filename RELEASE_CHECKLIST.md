@@ -24,7 +24,7 @@ Status values: PASS, FAIL, OPEN (not yet run), BLOCKED (needs the owner), N/A.
 | R14 | Release gates | `release` environment requires reviewer DustyStudy, admins cannot bypass; tag rulesets active | PASS | gh api 2026-12-07: reviewer DustyStudy, can_admins_bypass false; `Protect release tags`, `Restrict release tag creation`, `protect-default-branch` active |
 | R15 | Merge to main | Release PR merged | PASS | PR #79 merged by squash as `8f8fea8` |
 | R16 | Publish | Tag `v0.5.0` pushed, release workflow approved and green, attestations verify | PASS | Tag `v0.5.0` -> `8f8fea8` (on main), pushed by the owner; release run 47880965684 green, published 2026-12-07T17:40:24Z, immutable. `gh attestation verify --source-ref refs/tags/v0.5.0 --signer-workflow .../release.yml` passes for the Lambda zip, wheel, sdist and SBOM; certificates name `8f8fea8` and `release.yml@refs/tags/v0.5.0` |
-| R17 | AWS cleanup | Run 7 stack destroyed | PASS | 2026-12-09, after the newest retain-until date (14:30:06Z): both buckets emptied (895 versions and delete markers), the two `prevent_destroy` keys removed from state, 32 resources destroyed from a saved plan; state empty, and the bucket, Lambda and `GrcEvidenceReader` role are gone. Both keys scheduled for deletion (7-day window) |
+| R17 | AWS cleanup | Run 7 stack destroyed | PASS | 2026-12-09, after the newest retain-until date (14:30:06Z): both buckets emptied (895 versions and delete markers), the two `prevent_destroy` keys removed from state, 32 resources destroyed from a saved plan; state empty, and the bucket, Lambda and `GrcEvidenceReader` role are gone. Both keys `PendingDeletion`, deleted 2026-12-16 (7-day window) |
 
 ## Findings
 
