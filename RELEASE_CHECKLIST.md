@@ -24,7 +24,7 @@ Status values: PASS, FAIL, OPEN (not yet run), BLOCKED (needs the owner), N/A.
 | R14 | Release gates | `release` environment requires reviewer DustyStudy, admins cannot bypass; tag rulesets active | PASS | gh api 2026-12-07: reviewer DustyStudy, can_admins_bypass false; `Protect release tags`, `Restrict release tag creation`, `protect-default-branch` active |
 | R15 | Merge to main | Release PR merged | PASS | PR #79 merged by squash as `8f8fea8` |
 | R16 | Publish | Tag `v0.5.0` pushed, release workflow approved and green, attestations verify | PASS | Tag `v0.5.0` -> `8f8fea8` (on main), pushed by the owner; release run 47880965684 green, published 2026-12-07T17:40:24Z, immutable. `gh attestation verify --source-ref refs/tags/v0.5.0 --signer-workflow .../release.yml` passes for the Lambda zip, wheel, sdist and SBOM; certificates name `8f8fea8` and `release.yml@refs/tags/v0.5.0` |
-| R17 | AWS cleanup | Run 7 stack destroyed | BLOCKED | Object Lock holds the evidence until 2026-12-09T14:30:06Z (run 8 and the 06:00 scheduled run; the enabled schedule adds a locked run daily, so disable it and check the newest retain-until date first); then empty versions, `state rm` the two `prevent_destroy` keys, destroy, schedule key deletion |
+| R17 | AWS cleanup | Run 7 stack destroyed | PASS | 2026-12-09, after the newest retain-until date (14:30:06Z): both buckets emptied (895 versions and delete markers), the two `prevent_destroy` keys removed from state, 32 resources destroyed from a saved plan; state empty, and the bucket, Lambda and `GrcEvidenceReader` role are gone. Both keys scheduled for deletion (7-day window) |
 
 ## Findings
 
@@ -57,7 +57,3 @@ Reviews: Opus reviewer on PR 78 (before merge), Codex (gpt-6.2-astra) release re
 
 - F1-F10 are covered by unit tests with stub clients. Run 8 exercised F3, F4 (injected field) and F10 against AWS GovCloud, and F1/F5 with the released runner and no region (no request sent); F2, F6, F7, the F3 delegated-administrator case and commercial-partition F10 were not run against AWS.
 - Symlink and file-mode tests skip on Windows and run on Linux/macOS CI.
-
-## Next step
-
-v0.5.0 is released. Open: R17, disable the schedule, then tear down the run 7 stack after the newest evidence's retain-until date (2026-12-09T14:30:06Z as of run 8), then mark it PASS.
