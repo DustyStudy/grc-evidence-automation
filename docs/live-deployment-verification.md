@@ -149,11 +149,20 @@ account was not tested. `us-gov-east-1` was collected from the CLI only.
 ### Run 7 teardown
 
 Object Lock kept run 7's evidence until 2026-12-08T16:34Z, but the later
-scheduled run and run 8's runs are locked until 2026-12-09T14:30:06Z, and the
-enabled schedule adds a locked run each day. Disable the schedule, and check the
-newest retained version's retain-until date before cleanup. After that: empty
-the bucket's versions, `terraform state rm` the two `prevent_destroy` KMS
-keys, destroy, then schedule both keys for deletion.
+scheduled run and run 8's runs were locked until 2026-12-09T14:30:06Z, so the
+schedule was disabled on 2026-12-08 to stop it adding locked runs. On
+2026-12-09, after 14:30Z:
+
+- both buckets were emptied: 360 versions and delete markers in the evidence
+  bucket and 535 in the access-log bucket, with no Object Lock refusal;
+- the two `prevent_destroy` KMS keys were removed from Terraform state;
+- 32 resources were destroyed from a saved plan (0 to add, 0 to change), in the
+  member account and the security account;
+- both keys were scheduled for deletion with a 7-day window; both read back
+  `PendingDeletion`, due 2026-12-16 14:48Z.
+
+Afterwards the state was empty, and the buckets, the Lambda function and the
+`GrcEvidenceReader` role in the security account no longer existed.
 
 ## Run 6 (2026-12-02 to 2026-12-03): OIDC drift to a Terraform PR to signed evidence
 
