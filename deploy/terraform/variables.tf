@@ -71,11 +71,11 @@ variable "extra_sinks" {
   validation {
     condition = alltrue(flatten([
       for sink in var.extra_sinks : [
-        for name, value in try(tomap(sink.headers), {}) :
-        !can(regex("authorization|token|secret|key|password|cookie", lower(name))) || can(regex("^(env|secretsmanager|ssm):.", value))
+        for name, value in try(tomap(sink.headers), null) != null ? tomap(sink.headers) : {} :
+        !can(regex("auth|token|secret|key|password|cookie", lower(name))) || can(regex("^(env|secretsmanager|ssm):.", value))
       ]
     ]))
-    error_message = "An extra_sinks header whose name looks like a credential (Authorization, X-Api-Key, or containing token, secret, key, password or cookie) has a literal value. Use a reference starting with env:, secretsmanager: or ssm:."
+    error_message = "An extra_sinks header whose name looks like a credential (containing auth, token, secret, key, password or cookie, e.g. Authorization or X-Api-Key) has a literal value. Use a reference starting with env:, secretsmanager: or ssm:."
   }
 }
 

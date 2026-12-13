@@ -30,7 +30,7 @@ def is_reference(value: Any) -> bool:
 
 
 # Kept in step with the extra_sinks validation in deploy/terraform/variables.tf.
-_CREDENTIAL_HEADER_WORDS = ("authorization", "token", "secret", "key", "password", "cookie")
+_CREDENTIAL_HEADER_WORDS = ("auth", "token", "secret", "key", "password", "cookie")
 
 
 def is_credential_header(name: Any) -> bool:
