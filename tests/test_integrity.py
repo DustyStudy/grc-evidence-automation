@@ -236,7 +236,7 @@ def test_poisoned_or_malformed_chain_head_is_skipped_s3(capsys):
         s3.put_object(Bucket=BUCKET, Key=f"grc/{partition}/{run_id}/manifest.json", Body=body)
     nxt = _collect([sink], minutes=5).manifest
     assert nxt.previous == {"run_id": good.run_id, "sha256": good.sha256}
-    assert cli.main(["verify", f"s3://{BUCKET}/grc"]) == 1
+    assert cli.main(["verify", f"s3://{BUCKET}/grc", "--allow-unpinned"]) == 1
     err = capsys.readouterr().err
     assert "20260920T060100Z-badjson0: manifest.json is unreadable" in err
     assert "99991231T235959Z-poison00: claims genesis" in err
@@ -404,7 +404,7 @@ def test_unsigned_after_signed_is_a_stripped_signature(tmp_path, capsys):
     sink = LocalSink(tmp_path / "mixed")
     _collect([sink])
     _collect([sink], minutes=1, signing={"kms_key_id": key})
-    assert cli.main(["verify", str(tmp_path / "mixed")]) == 0
+    assert cli.main(["verify", str(tmp_path / "mixed"), "--allow-unpinned"]) == 0
     assert "1 signature(s), 1 unsigned, chain links" in capsys.readouterr().out
 
 
@@ -412,7 +412,10 @@ def test_unsigned_after_signed_is_a_stripped_signature(tmp_path, capsys):
 def test_cli_verify_output_and_exit_codes(tmp_path, capsys):
     key = _signing_key()
     _chain(tmp_path, 2, signing={"kms_key_id": key})
-    assert cli.main(["verify", str(tmp_path)]) == 0
+    # No pinned key and no explicit opt-out: refused before anything is read.
+    assert cli.main(["verify", str(tmp_path)]) == 2
+    assert "--allow-unpinned" in capsys.readouterr().err
+    assert cli.main(["verify", str(tmp_path), "--allow-unpinned"]) == 0
     out = capsys.readouterr().out
     assert (
         "OK: 2 run(s) verified (manifest and evidence hashes, 2 signature(s), chain links)" in out
@@ -428,7 +431,7 @@ def test_cli_verify_output_and_exit_codes(tmp_path, capsys):
     captured = capsys.readouterr()
     assert "TAMPERED/INCONSISTENT: " in captured.err and "signature INVALID" in captured.err
     assert "2 problem(s)" in captured.out
-    assert cli.main(["verify", str(tmp_path / "missing")]) == 2
+    assert cli.main(["verify", str(tmp_path / "missing"), "--allow-unpinned"]) == 2
 
 
 def test_cli_verify_s3_prefix(capsys):
@@ -448,11 +451,11 @@ def test_cli_verify_s3_prefix(capsys):
         if not o["Key"].endswith("manifest.json")
     )
     s3.put_object(Bucket=BUCKET, Key=evidence_key, Body=b'{"edited": true}')
-    assert cli.main(["verify", f"s3://{BUCKET}/grc"]) == 1
+    assert cli.main(["verify", f"s3://{BUCKET}/grc", "--allow-unpinned"]) == 1
     s3.put_object(Bucket=BUCKET, Key="grc/../escape.json", Body=b"{}")
-    assert cli.main(["verify", f"s3://{BUCKET}/grc"]) == 2
+    assert cli.main(["verify", f"s3://{BUCKET}/grc", "--allow-unpinned"]) == 2
     assert "unsafe or colliding S3 key" in capsys.readouterr().err
-    assert cli.main(["verify", "s3://no-such-bucket/grc"]) == 2
+    assert cli.main(["verify", "s3://no-such-bucket/grc", "--allow-unpinned"]) == 2
 
 
 def _versioned_chain(n=3):
@@ -473,16 +476,16 @@ def _delete_run(s3, run_id: str) -> str:
 
 def test_cli_verify_s3_detects_a_delete_marked_newest_run(capsys):
     s3, sink, (first, middle, last) = _versioned_chain()
-    assert cli.main(["verify", f"s3://{BUCKET}/grc"]) == 0
+    assert cli.main(["verify", f"s3://{BUCKET}/grc", "--allow-unpinned"]) == 0
     assert "delete markers on each manifest.json" in capsys.readouterr().out
     _delete_run(s3, last.run_id)
-    assert cli.main(["verify", f"s3://{BUCKET}/grc"]) == 1
+    assert cli.main(["verify", f"s3://{BUCKET}/grc", "--allow-unpinned"]) == 1
     deleted = f"{last.run_id}: deleted (manifest.json has a delete marker in S3)"
     assert f"TAMPERED/INCONSISTENT: {deleted}" in capsys.readouterr().err
     # The next run links to the older run, so the chain alone looks intact again.
     nxt = _collect([sink], minutes=5).manifest
     assert nxt.previous == {"run_id": middle.run_id, "sha256": middle.sha256}
-    assert cli.main(["verify", f"s3://{BUCKET}/grc"]) == 1
+    assert cli.main(["verify", f"s3://{BUCKET}/grc", "--allow-unpinned"]) == 1
     captured = capsys.readouterr()
     assert deleted in captured.err and "1 problem(s)" in captured.out
 
@@ -491,7 +494,7 @@ def test_cli_verify_s3_expired_oldest_runs_are_a_note(capsys):
     s3, _, (first, middle, _last) = _versioned_chain()
     _delete_run(s3, first.run_id)
     _delete_run(s3, middle.run_id)
-    assert cli.main(["verify", f"s3://{BUCKET}/grc"]) == 0
+    assert cli.main(["verify", f"s3://{BUCKET}/grc", "--allow-unpinned"]) == 0
     out = capsys.readouterr().out
     assert "NOTE: S3: 2 run(s) older than every run here have a delete marker" in out
     assert "OK: 1 run(s) verified" in out
@@ -504,7 +507,7 @@ def test_cli_verify_s3_wiped_store_then_a_new_run_is_not_expiry(tmp_path, capsys
         _delete_run(s3, m.run_id)
     nxt = _collect([sink], minutes=5).manifest
     assert nxt.previous is None
-    assert cli.main(["verify", f"s3://{BUCKET}/grc"]) == 1
+    assert cli.main(["verify", f"s3://{BUCKET}/grc", "--allow-unpinned"]) == 1
     wiped = f"oldest run here does not link to {runs[-1].run_id}, the newest run hidden"
     assert f"{nxt.run_id}: {wiped}" in capsys.readouterr().err
 
@@ -531,7 +534,7 @@ def test_cli_verify_s3_oldest_run_links_past_a_hidden_run(capsys):
     third = _collect([sink], minutes=5).manifest
     assert third.previous["run_id"] == first.run_id
     _delete_run(s3, first.run_id)
-    assert cli.main(["verify", f"s3://{BUCKET}/grc"]) == 1
+    assert cli.main(["verify", f"s3://{BUCKET}/grc", "--allow-unpinned"]) == 1
     assert (
         f"{third.run_id}: oldest run here does not link to {second.run_id}"
         in capsys.readouterr().err
@@ -549,17 +552,22 @@ def test_cli_verify_s3_delete_marker_edge_cases(capsys):
     for odd in ("manifest.json", "grc/zz run/manifest.json"):
         s3.put_object(Bucket=BUCKET, Key=odd, Body=b"{}")
         s3.delete_object(Bucket=BUCKET, Key=odd)
-    assert cli.main(["verify", f"s3://{BUCKET}/grc"]) == 1
+    assert cli.main(["verify", f"s3://{BUCKET}/grc", "--allow-unpinned"]) == 1
     assert "'zz run': deleted (manifest.json has" in capsys.readouterr().err
-    assert cli.main(["verify", f"s3://{BUCKET}"]) == 1  # the bare manifest.json key is ignored
+    assert (
+        cli.main(["verify", f"s3://{BUCKET}", "--allow-unpinned"]) == 1
+    )  # the bare manifest.json key is ignored
     assert capsys.readouterr().err.count(": deleted (") == 1
-    assert cli.main(["verify", f"s3://{BUCKET}/grc/dt={first.started_at[:10]}"]) == 0
+    assert (
+        cli.main(["verify", f"s3://{BUCKET}/grc/dt={first.started_at[:10]}", "--allow-unpinned"])
+        == 0
+    )
     # A single-run prefix still verifies; with every run hidden there is nothing to verify.
     single = f"s3://{BUCKET}/grc/dt={first.started_at[:10]}/{first.run_id}"
-    assert cli.main(["verify", single]) == 0
+    assert cli.main(["verify", single, "--allow-unpinned"]) == 0
     assert "OK: 1 run(s) verified" in capsys.readouterr().out
     _delete_run(s3, first.run_id)
-    assert cli.main(["verify", single]) == 2
+    assert cli.main(["verify", single, "--allow-unpinned"]) == 2
     assert "no completed run" in capsys.readouterr().err
 
 
@@ -578,7 +586,7 @@ def test_cli_verify_s3_when_versions_cannot_be_listed(monkeypatch, capsys, code,
         return sess
 
     monkeypatch.setattr(cli, "aws_session", session)
-    assert cli.main(["verify", f"s3://{BUCKET}/grc"]) == exit_code
+    assert cli.main(["verify", f"s3://{BUCKET}/grc", "--allow-unpinned"]) == exit_code
     captured = capsys.readouterr()
     if exit_code:
         assert "error: " in captured.err and "ListObjectVersions" in captured.err
@@ -598,7 +606,7 @@ def test_cli_verify_s3_rejects_colliding_or_empty_segment_keys(capsys, keys):
     _collect([S3Sink(BUCKET, prefix="grc")])
     for key in keys:
         s3.put_object(Bucket=BUCKET, Key=key, Body=b"{}")
-    assert cli.main(["verify", f"s3://{BUCKET}/grc"]) == 2
+    assert cli.main(["verify", f"s3://{BUCKET}/grc", "--allow-unpinned"]) == 2
     assert "unsafe or colliding S3 key" in capsys.readouterr().err
 
 

@@ -255,11 +255,16 @@ def _github_findings(trust: dict[str, Any]) -> dict[str, Severity]:
         if claim != "sub" or "like" not in operator:
             continue  # "*" and "?" are literal outside the *Like operators
         # Default subject: repo:<owner>/<repository>:<ref, environment ...>. A customised
-        # subject that does not start with "repo:" is judged only when it opens with a wildcard.
-        if value.startswith("repo:"):
-            owner, _, repository = value[5:].split(":")[0].partition("/")
-        else:
-            owner, repository = value[:1], ""
+        # subject (or a prefix such as "r*" or "repo*") cannot be split into owner and
+        # repository, so any wildcard in it is treated as matching every repository.
+        if not value.startswith("repo:"):
+            if "*" in value or "?" in value:
+                out[
+                    'GitHub OIDC trust has a StringLike sub that does not start with "repo:" and '
+                    "has a wildcard: it may match workflows in any GitHub repository"
+                ] = Severity.HIGH
+            continue
+        owner, _, repository = value[5:].split(":")[0].partition("/")
         # The value itself is in the record (oidc_trusts), not in the message.
         if "*" in owner or "?" in owner:
             out[
@@ -288,7 +293,8 @@ def trust_findings(
       (confused-deputy) access. Nothing checks the declaration against AWS Organizations.
     - HIGH: an Allow for the GitHub Actions OIDC provider with no ``StringEquals``/``StringLike``
       condition on ``sub`` (or on another claim besides ``aud``), or whose ``StringLike`` ``sub``
-      has a wildcard in the owner. MEDIUM: a wildcard in the repository name. The branch,
+      has a wildcard in the owner, or any wildcard when it does not start with ``repo:``.
+      MEDIUM: a wildcard in the repository name. The branch,
       environment and workflow parts of ``sub`` and the ``aud`` value are not judged.
     Deny statements, service principals and other federated principals are ignored.
     """

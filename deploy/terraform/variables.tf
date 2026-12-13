@@ -66,6 +66,17 @@ variable "extra_sinks" {
     ]))
     error_message = "An extra_sinks auth.token or auth.client_secret is a literal. Use a reference starting with env:, secretsmanager: or ssm: so the secret stays out of Terraform state and the Lambda configuration."
   }
+
+  # Same header-name words as is_credential_header in src/grcevidence/secrets.py.
+  validation {
+    condition = alltrue(flatten([
+      for sink in var.extra_sinks : [
+        for name, value in try(tomap(sink.headers), {}) :
+        !can(regex("authorization|token|secret|key|password|cookie", lower(name))) || can(regex("^(env|secretsmanager|ssm):.", value))
+      ]
+    ]))
+    error_message = "An extra_sinks header whose name looks like a credential (Authorization, X-Api-Key, or containing token, secret, key, password or cookie) has a literal value. Use a reference starting with env:, secretsmanager: or ssm:."
+  }
 }
 
 variable "enable_signing" {

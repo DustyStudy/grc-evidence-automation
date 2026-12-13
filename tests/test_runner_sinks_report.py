@@ -522,7 +522,7 @@ def test_cli_end_to_end(tmp_path, capsys):
         )
         == 1
     )
-    assert cli.main(["verify", str(out)]) == 0
+    assert cli.main(["verify", str(out), "--allow-unpinned"]) == 0
     assert cli.main(["report", str(out), "--framework", "iso27001"]) == 0
     assert cli.main(["report", str(out), "--format", "json"]) == 0
     text = capsys.readouterr().out
@@ -530,7 +530,7 @@ def test_cli_end_to_end(tmp_path, capsys):
     # tamper
     victim = next(p for p in latest_run_dir(out).glob("*.json") if p.name != "manifest.json")
     victim.write_text(victim.read_text().replace("fail", "pass"))
-    assert cli.main(["verify", str(out)]) == 1
+    assert cli.main(["verify", str(out), "--allow-unpinned"]) == 1
     assert cli.main(["collect", "--config", str(cfgfile)]) == 2  # no sink
     assert cli.main(["collect", "--config", str(cfgfile), "--dry-run"]) == 0
     assert cli.main(["collect", "--only", "aws.nope", "--dry-run"]) == 2

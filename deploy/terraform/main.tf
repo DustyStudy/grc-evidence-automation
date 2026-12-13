@@ -251,6 +251,35 @@ data "aws_iam_policy_document" "bucket" {
     }
   }
 
+  # "Never overwrite" enforced by S3, not only by the sink's IfNoneMatch: an object-creating
+  # PutObject, CompleteMultipartUpload or CopyObject without If-None-Match is denied. This also
+  # blocks CopyObject into evidence/ (S3 can't copy with a conditional header). See
+  # https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes-enforce.html
+  statement {
+    sid       = "DenyUnconditionalEvidenceWrites"
+    effect    = "Deny"
+    actions   = ["s3:PutObject"]
+    resources = ["${aws_s3_bucket.evidence.arn}/evidence/*"]
+
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+
+    condition {
+      test     = "Null"
+      variable = "s3:if-none-match"
+      values   = ["true"]
+    }
+
+    # CreateMultipartUpload and UploadPart take no conditional header; they create no object.
+    condition {
+      test     = "Bool"
+      variable = "s3:ObjectCreationOperation"
+      values   = ["true"]
+    }
+  }
+
   dynamic "statement" {
     for_each = length(var.auditor_principal_arns) > 0 ? [1] : []
 

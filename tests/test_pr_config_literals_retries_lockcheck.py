@@ -14,6 +14,7 @@ from grcevidence.runner import Config, ConfigError
 from grcevidence.sinks import HttpSink, SinkError
 from grcevidence.sinks import http as http_sink
 from scripts import lock
+from tests.test_runner_sinks_report import _small_run
 
 LITERAL = "sk-live-literal-value"
 
@@ -124,6 +125,57 @@ def test_http_exception_gives_up_after_retries_and_4xx_still_fails_fast(monkeypa
     with pytest.raises(SinkError, match="rejected: HTTP 400"):
         _sink(sleeps)._request("https://ingest.example.com/v1", b"{}", "a/b", None, "k", {})
     assert len(opener.requests) == 1 and sleeps == []
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [("3", 3.0), ("-5", 0.0), ("120", 60.0), ("inf", 60.0), ("-inf", 0.0), ("nan", None),
+     ("soon", None), (None, None)],
+)  # fmt: skip
+def test_retry_after_is_clamped_and_nan_uses_the_backoff(value, expected):
+    headers = {} if value is None else {"Retry-After": value}
+    exc = urllib.error.HTTPError("https://x", 429, "Too Many", headers, None)  # type: ignore[arg-type]
+    assert http_sink._retry_after(exc) == expected
+
+
+# ---------------------------------------------- headers and token_url: no literal secrets
+@pytest.mark.parametrize(
+    "name", ["Authorization", "X-Api-Key", "x-auth-token", "X-Client-Secret", "Cookie"]
+)
+def test_literal_credential_header_fails_at_config_load_without_echoing_it(name):
+    raw = _http({"type": "bearer", "token": "env:T"})
+    raw["sinks"][0]["headers"] = {name: LITERAL}
+    with pytest.raises(ConfigError) as err:
+        Config.from_dict(raw)
+    assert "sinks[0]" in str(err.value) and name in str(err.value)
+    assert LITERAL not in str(err.value)
+    raw["sinks"][0]["headers"] = {name: "secretsmanager:grc/ingest#key"}
+    assert Config.from_dict(raw).sinks == raw["sinks"]
+
+
+def test_header_references_are_resolved_at_delivery(monkeypatch):
+    monkeypatch.setenv("INGEST_KEY", "resolved-key")
+    opener = _Opener([b"ok"])
+    monkeypatch.setattr(http_sink, "_OPENER", opener)
+    sink = HttpSink(
+        "https://ingest.example.com/v1",
+        headers={"X-Api-Key": "env:INGEST_KEY", "X-Api-Version": "2026-01"},
+    )
+    assert sink.write(_small_run()) == 1
+    (req,) = opener.requests
+    assert req.get_header("X-api-key") == "resolved-key"
+    assert req.get_header("X-api-version") == "2026-01"
+
+
+def test_token_url_with_userinfo_is_rejected():
+    auth = {
+        "type": "oauth2_client_credentials",
+        "token_url": "https://" + "user:pw" + "@id.example.com/token",
+        "client_id": "env:ID",
+        "client_secret": "env:SECRET",
+    }
+    with pytest.raises(SinkError, match="embedded in auth.token_url"):
+        HttpSink("https://ingest.example.com/v1", auth=auth)
 
 
 # ------------------------------------------------------------ item 3: lock.py --check

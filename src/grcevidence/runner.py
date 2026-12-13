@@ -30,7 +30,7 @@ from grcevidence.models import (
     kms_region,
     utc_iso,
 )
-from grcevidence.secrets import is_reference
+from grcevidence.secrets import is_credential_header, is_reference
 from grcevidence.sinks import HttpSink, LocalSink, S3Sink, Sink, SinkError
 
 
@@ -108,6 +108,14 @@ class Config:
                     raise ConfigError(
                         f"sinks[{i}] auth {key} must be a secret reference "
                         "(env:NAME, secretsmanager:ID or ssm:/path), not a literal value"
+                    )
+            headers = sink.get("headers")
+            for name, value in headers.items() if isinstance(headers, dict) else ():
+                if is_credential_header(name) and not is_reference(value):
+                    raise ConfigError(
+                        f"sinks[{i}] header {name!r} looks like a credential and must be a "
+                        "secret reference (env:NAME, secretsmanager:ID or ssm:/path), not a "
+                        "literal value"
                     )
         signing_key_id = None
         if raw.get("signing") is not None:

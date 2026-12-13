@@ -233,6 +233,15 @@ def _show(run_id: str) -> str:
 
 
 def cmd_verify(args: argparse.Namespace) -> int:
+    # Without a pinned key a writer to the store can re-sign history with its own key, so an
+    # unpinned check must be asked for by name (as tickets requires --key-id outright).
+    if not (args.key_id or args.allow_unpinned or args.skip_signature):
+        print(
+            "error: pass --key-id <signing key ARN> to pin the signing key, or --allow-unpinned "
+            "to accept unsigned runs and any key named in a manifest",
+            file=sys.stderr,
+        )
+        return 2
     opts = {"key_id": args.key_id, "check_signature": not args.skip_signature}
     deleted: list[str] | None = []
     try:
@@ -455,6 +464,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     v.add_argument(
         "--key-id", help="pin the KMS key (ARN) runs must be signed with; unsigned runs then fail"
+    )
+    v.add_argument(
+        "--allow-unpinned",
+        action="store_true",
+        help="without --key-id, accept unsigned runs and check each signature with the key the "
+        "manifest names (a writer to the store could re-sign it); required when --key-id and "
+        "--skip-signature are both absent",
     )
     v.add_argument(
         "--skip-signature", action="store_true", help="do not call KMS to check signatures"

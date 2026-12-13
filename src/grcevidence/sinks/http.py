@@ -31,7 +31,7 @@ from typing import Any
 
 from grcevidence import __version__
 from grcevidence.models import RunResult
-from grcevidence.secrets import resolve_secret
+from grcevidence.secrets import is_reference, resolve_secret
 from grcevidence.sinks.base import SinkError
 
 
@@ -101,15 +101,18 @@ class HttpSink:
             # client_secret is posted here, and urllib would also open file: or ftp: URLs.
             token_url = auth.get("token_url")
             try:
-                scheme = (
-                    urllib.parse.urlsplit(token_url).scheme if isinstance(token_url, str) else ""
-                )
+                token_parts = urllib.parse.urlsplit(token_url if isinstance(token_url, str) else "")
             except ValueError:
-                scheme = ""
+                token_parts = urllib.parse.urlsplit("")
+            scheme = token_parts.scheme
             if scheme != "https" and not (allow_insecure_http and scheme == "http"):
                 raise SinkError(
                     "auth.token_url must be an https URL "
                     "(http only with allow_insecure_http, for local testing)"
+                )
+            if "@" in token_parts.netloc:
+                raise SinkError(
+                    "credentials must not be embedded in auth.token_url; use the auth block"
                 )
         if payload_template is not None and not isinstance(payload_template, dict):
             raise SinkError("payload_template must be a mapping")
@@ -240,19 +243,26 @@ class HttpSink:
         if self.dry_run:
             return len(payloads)
         bearer = self._bearer()
+        # Header values may be secret references (env:, secretsmanager:, ssm:), like auth.
+        headers = {
+            k: resolve_secret(v, self._session) if is_reference(v) else v
+            for k, v in self.headers.items()
+        }
         for payload, key in payloads:
             body = json.dumps(payload, sort_keys=True).encode()
             if len(body) > MAX_BODY_BYTES:
                 raise SinkError(
                     f"payload is {len(body)} bytes (> {MAX_BODY_BYTES}); use format: per_evidence"
                 )
-            self._request(self.url, body, "application/json", bearer, key, self.headers)
+            self._request(self.url, body, "application/json", bearer, key, headers)
         return len(payloads)
 
 
 def _retry_after(exc: urllib.error.HTTPError) -> float | None:
     value = exc.headers.get("Retry-After") if exc.headers else None
     try:
-        return min(float(value), 60.0) if value else None
+        seconds = float(value) if value else None
     except ValueError:
         return None
+    # NaN (fails seconds == seconds) falls back to the backoff; the rest is clamped to 0-60 s.
+    return max(0.0, min(seconds, 60.0)) if seconds is not None and seconds == seconds else None
