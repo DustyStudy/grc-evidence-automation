@@ -193,6 +193,10 @@ WILD = "GitHub OIDC trust has a StringLike sub with a wildcard in the "
 ANY_OWNER = WILD + "owner: repositories of other GitHub owners can assume the role"
 ANY_REPO = WILD + "repository name: other repositories of the owner can assume the role"
 NO_SUB = "GitHub OIDC trust has no sub condition: a workflow in any GitHub repository can assume the role"
+CUSTOM_WILDCARD = (
+    'GitHub OIDC trust has a StringLike sub that does not start with "repo:" and has a wildcard: '
+    "it may match workflows in any GitHub repository"
+)
 
 
 def _oidc(condition=None, provider=GH_ARN, **stmt):
@@ -284,7 +288,14 @@ def test_a_wildcard_github_sub_fails_the_record(make_ctx, session):
         (_oidc(_sub("repo:acme/infra-?")), [(ANY_REPO, Severity.MEDIUM)]),
         (_oidc(_sub("repo:*")), [(ANY_OWNER, Severity.HIGH)]),
         (_oidc(_sub("repo:acme*/infra:*")), [(ANY_OWNER, Severity.HIGH)]),
-        (_oidc(_sub("*", "ForAnyValue:StringLike")), [(ANY_OWNER, Severity.HIGH)]),
+        (_oidc(_sub("*", "ForAnyValue:StringLike")), [(CUSTOM_WILDCARD, Severity.HIGH)]),
+        # A sub that does not start with "repo:" cannot be parsed: any wildcard in it is HIGH.
+        (_oidc(_sub("*")), [(CUSTOM_WILDCARD, Severity.HIGH)]),
+        (_oidc(_sub("r*")), [(CUSTOM_WILDCARD, Severity.HIGH)]),
+        (_oidc(_sub("re*")), [(CUSTOM_WILDCARD, Severity.HIGH)]),
+        (_oidc(_sub("repo*")), [(CUSTOM_WILDCARD, Severity.HIGH)]),
+        (_oidc(_sub("repository_owner:acme:*")), [(CUSTOM_WILDCARD, Severity.HIGH)]),
+        (_oidc(_sub("repository_owner:acme:repository:infra:environment:prod")), []),
         (
             _oidc(_sub(["repo:acme/infra:*", "repo:*/infra:*"])),
             [(ANY_OWNER, Severity.HIGH)],

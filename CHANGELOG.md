@@ -4,6 +4,16 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Changed
+- **Breaking, `verify`:** `grc-evidence verify` exits 2 unless `--key-id` pins the signing key, or `--allow-unpinned` (new) or `--skip-signature` is passed. Before, an unpinned check that accepted unsigned runs and any key named in a manifest was the silent default.
+- **Terraform:** the evidence bucket policy denies an object-creating `s3:PutObject` under `evidence/` without `If-None-Match` (`DenyUnconditionalEvidenceWrites`), so "never overwrite" no longer rests on the client alone. `CopyObject` into `evidence/` is denied as a result. Checked with `terraform validate` and a text test, not applied live: before relying on it, and in GovCloud especially, confirm that a run still writes and that a `put_object` without `If-None-Match` is denied. A collector write failing with AccessDenied after this change means the partition does not set `s3:if-none-match`.
+- **HTTP sink `headers`:** values that are `env:`, `secretsmanager:` or `ssm:` references are resolved at delivery. A literal value for a credential-style header name (containing `auth`, `token`, `secret`, `key`, `password` or `cookie`) is refused at config load and by the Terraform `extra_sinks` validation.
+
+### Fixed
+- `aws.iam_privileged_access`: a GitHub OIDC `StringLike` `sub` that does not start with `repo:` (such as `r*`, `repo*` or `*`) and has a wildcard anywhere is HIGH. Before, only a value opening with a wildcard was reported, so `r*` and `repo*` matched every repository with no finding.
+- HTTP sink: an OAuth2 `token_url` with userinfo (`user:pass@host`) is rejected, as the ingest URL already was.
+- HTTP sink: a negative or NaN `Retry-After` no longer reaches `time.sleep`; the wait is clamped to 0-60 seconds and NaN uses the backoff.
+
 ## [0.5.0] - 2026-12-07
 
 What was run live: the CLI and the Lambda stack in AWS GovCloud (US) at `0b749fd` (docs/live-deployment-verification.md, run 7). The review follow-ups in `af45959` and the release-review fixes (no region at all is an error before any STS call; STS in the first region; stricter handling of an unreadable organization trail, a missing root key count and Identity Center denials) change error paths only and are covered by unit tests; they were not run live.

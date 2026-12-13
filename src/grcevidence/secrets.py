@@ -29,6 +29,15 @@ def is_reference(value: Any) -> bool:
     return scheme in {"env", "secretsmanager", "ssm"} and bool(rest)
 
 
+# Kept in step with the extra_sinks validation in deploy/terraform/variables.tf.
+_CREDENTIAL_HEADER_WORDS = ("auth", "token", "secret", "key", "password", "cookie")
+
+
+def is_credential_header(name: Any) -> bool:
+    """True for an HTTP header name that carries a credential (Authorization, X-Api-Key ...)."""
+    return isinstance(name, str) and any(w in name.lower() for w in _CREDENTIAL_HEADER_WORDS)
+
+
 def resolve_secret(ref: str, session: Any = None) -> str:
     scheme, sep, rest = ref.partition(":")
     if not sep or not rest:

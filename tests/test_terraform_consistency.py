@@ -111,3 +111,23 @@ def test_missed_run_alarm_uses_hourly_filled_buckets():
     assert re.search(r"datapoints_to_alarm\s*=\s*25\b", body)
     assert re.search(r'treat_missing_data\s*=\s*"breaching"', body)
     assert "86400" not in body
+
+
+def test_bucket_denies_evidence_writes_without_if_none_match():
+    text = (TF / "main.tf").read_text(encoding="utf-8")
+    stmt = re.search(r'sid\s+= "DenyUnconditionalEvidenceWrites"(.*?)\n  \}\n', text, re.DOTALL)
+    assert stmt, "DenyUnconditionalEvidenceWrites not found in main.tf"
+    body = stmt.group(1)
+    assert re.search(r'effect\s+= "Deny"', body) and '"s3:PutObject"' in body
+    assert "/evidence/*" in body
+    null = r'test\s+= "Null"\s+variable = "s3:if-none-match"\s+values\s+= \["true"\]'
+    creation = r'test\s+= "Bool"\s+variable = "s3:ObjectCreationOperation"\s+values\s+= \["true"\]'
+    assert re.search(null, body) and re.search(creation, body)
+
+
+def test_credential_header_words_match_the_terraform_validation():
+    from grcevidence.secrets import _CREDENTIAL_HEADER_WORDS
+
+    text = (TF / "variables.tf").read_text(encoding="utf-8")
+    words = re.search(r'regex\("([a-z|]+)", lower\(name\)\)', text)
+    assert words and tuple(words.group(1).split("|")) == _CREDENTIAL_HEADER_WORDS

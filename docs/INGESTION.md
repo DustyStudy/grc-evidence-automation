@@ -54,7 +54,7 @@ sinks:
 
 **OAuth2 client credentials.** When configured, the sink first POSTs `grant_type=client_credentials` (plus `scope` if set) to `token_url`, expects `{"access_token": "...", "expires_in": N}`, and caches the token until shortly before it expires. `client_id` and `client_secret` are secret references. `token_url` must be `https` and is checked when the config is loaded. The static `headers` are not sent on the token request, only on the ingest POST.
 
-**URLs.** A URL with userinfo (`user:pass@host`) is rejected. The query string is not inspected and is sent as written, so keep tokens out of it and use `auth`. `headers` values are literal strings, not secret references.
+**URLs.** A URL with userinfo (`user:pass@host`) is rejected, for the ingest URL and `token_url`. The query string is not inspected and is sent as written, so keep tokens out of it and use `auth`. `headers` values that are secret references (`env:`, `secretsmanager:`, `ssm:`) are resolved at delivery; others are sent as written. A header whose name looks like a credential (contains `auth`, `token`, `secret`, `key`, `password` or `cookie`, case-insensitive) must be a reference too, or the config is refused at load.
 
 **Failure behavior.** 429 and 5xx retry with exponential backoff (honoring `Retry-After` up to 60 s). A connection error or a broken response read (`http.client.HTTPException`, for example `IncompleteRead`) retries with the same backoff and the same idempotency key. Other statuses, including 3xx, fail immediately. The error names the scheme, host and path and the status code; it does not include the query string or the response body. Redirects are never followed. A sink failure does not stop other sinks, and it makes the Lambda invocation fail so the alarm fires.
 
