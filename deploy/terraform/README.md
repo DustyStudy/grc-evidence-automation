@@ -12,7 +12,7 @@ See the root [README](../../README.md#deploy) for a module call. Key inputs:
 |---|---|
 | `lambda_zip_path` | Package from `scripts/build_lambda.py` |
 | `collector_config` | Accounts, regions, collector include/exclude, thresholds |
-| `extra_sinks` | e.g. an HTTP ingestion sink. `auth.token` and `auth.client_secret` must be references (`env:`, `secretsmanager:`, `ssm:`); a literal fails variable validation at plan |
+| `extra_sinks` | e.g. an HTTP ingestion sink. `auth.token` and `auth.client_secret` must be references (`env:`, `secretsmanager:`, `ssm:`), and so must any `headers` value whose name looks like a credential (contains `auth`, `token`, `secret`, `key`, `password` or `cookie`, case-insensitive); a literal fails variable validation at plan |
 | `auditor_principal_arns` | Default `[]`. IAM principals that may read evidence and verify signatures; see Auditor access below |
 | `target_role_arns` | Member-account reader roles the function may assume |
 | `secret_arns` | Secrets Manager secrets the function may read (HTTP sink credentials) |
@@ -25,7 +25,7 @@ See the root [README](../../README.md#deploy) for a module call. Key inputs:
 
 ## Notes
 
-- **Bucket policy:** denies non-TLS access and any upload not using SSE-KMS with this stack's customer-managed key. The bundled S3 sink always sends the KMS headers; other writers must too, with `kms_key_id` set to the key ARN (`kms_key_arn` output). An alias or a missing key id is denied.
+- **Bucket policy:** denies non-TLS access and any upload not using SSE-KMS with this stack's customer-managed key. The bundled S3 sink always sends the KMS headers; other writers must too, with `kms_key_id` set to the key ARN (`kms_key_arn` output). An alias or a missing key id is denied. It also denies an object-creating `PutObject` under `evidence/` without `If-None-Match`, so other writers must send `If-None-Match: *`, and `CopyObject` into `evidence/` is denied.
 - **Auditor access:** `auditor_principal_arns` adds, for those principals only: `s3:GetObject` on `evidence/*`, and `s3:ListBucket` and `s3:ListBucketVersions` limited to the `evidence/` prefix (bucket policy), `kms:Decrypt` on the evidence key only through S3 in this region (`kms:ViaService`), and `kms:Verify` and `kms:GetPublicKey` on the signing key. Nothing is added when the list is empty, and the TLS and encryption denies still apply. Principals in the deploying account need no further policy; principals in another account also need the same actions allowed by IAM in their own account. Their reads appear in the access-log bucket.
 - **Configuration size:** Lambda limits environment variables to 4 KB in total and `GRC_CONFIG` carries the whole configuration, so a precondition on the function fails the run when the JSON reaches 4096 bytes. Configure fewer accounts or split them across more than one deployment. On a first apply the JSON contains the not-yet-created key ARN, so the check runs during apply rather than plan.
 - **Access logging:** S3 server access logs for the evidence bucket go to a second, SSE-S3 bucket (`<bucket>-logs`), because S3 cannot deliver access logs to an SSE-KMS bucket. The function's `GRC_CONFIG` environment variable is encrypted with the same customer-managed key.
