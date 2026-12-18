@@ -1,5 +1,32 @@
-# CODEOWNERS — auto-assign reviewers on PRs.
-# Solo-maintained project today; update this if the repo ever gains
-# additional maintainers.
+# CODEOWNERS: the paths where a bad change does the most damage.
+# Solo-maintained today, so the ruleset does not require code-owner review (the owner
+# can't approve their own PR). This file documents the risky paths; require code-owner
+# review once a second maintainer joins or merging starts to deploy automatically.
 
 *   @DustyStudy
+
+# CI, workflow hardening and the checks that define "done"
+/.github/                        @DustyStudy
+/.claude/                        @DustyStudy
+/scripts/check.sh                @DustyStudy
+/REVIEW.md                       @DustyStudy
+
+# Dependencies and the build that ships them
+/pyproject.toml                  @DustyStudy
+/requirements/                   @DustyStudy
+/scripts/lock.py                 @DustyStudy
+/scripts/build_lambda.py         @DustyStudy
+
+# The control crosswalk GRC staff rely on
+/src/grcevidence/data/           @DustyStudy
+
+# Code that runs with credentials or writes evidence and tickets
+/src/grcevidence/secrets.py      @DustyStudy
+/src/grcevidence/sinks/          @DustyStudy
+/src/grcevidence/runner.py       @DustyStudy
+/src/grcevidence/lambda_handler.py @DustyStudy
+/src/grcevidence/tickets.py      @DustyStudy
+/deploy/                         @DustyStudy
+
+# Tests: a weaker test lets a misreported control pass
+/tests/                          @DustyStudy

@@ -290,6 +290,17 @@ pytest --cov=grcevidence
 terraform -chdir=deploy/terraform fmt -check -recursive
 ```
 
+Or run the same checks CI's required jobs run: `bash scripts/check.sh` (all parts), or one
+part with `bash scripts/check.sh python|crosswalk|terraform`. It is quiet on success and
+prints only what failed. Install the dev lock first
+(`pip install --require-hashes -r requirements/requirements-dev.txt`, then
+`pip install --no-build-isolation --no-deps -e .`); the lock is resolved for Linux, so on
+Windows add `--no-deps` if it refuses. The terraform part needs Terraform 1.14 and registry
+access. The full run takes about 3 minutes on Linux. In Claude Code cloud sessions a Stop hook
+(`.claude/hooks/on-stop.sh`) runs it before Claude finishes and sends failures back, up to 3
+tries. The Windows/macOS matrix, package build, lock check, fuzzing and security scans stay
+CI-only. Review rules for Claude Code Review are in [REVIEW.md](REVIEW.md).
+
 Latest results (0.5.0 release, run on `release/v0.5.0` at `bbc4ab5`; details in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md)): from a fresh clone on Windows with Python 3.12, ruff, mypy, 700 tests (2 platform skips) at 98% coverage, the crosswalk and generated-doc checks, the Lambda build, sdist/wheel build with `twine check` and an installed-wheel version check, and `terraform validate` on both modules and the example all pass. CI runs the same on Linux, macOS and Windows. Live for this release: the CLI and the Lambda stack in AWS GovCloud (US) at `0b749fd` (run 7); the released v0.5.0 wheel and attested Lambda zip on the same stack (run 8, 2026-12-08), which exercised the release-review fixes in GovCloud. F3 was run in member and management accounts; the delegated-administrator case wasn't run. F4 was run on a real response with the field stripped. F1/F5 ran the released runner with no region and made 0 requests. F10 was run for GovCloud STS routing. F2, F6, F7 and the commercial-partition side of F10 are unit-tested only.
 
 Regenerate docs after changing collectors or the crosswalk:

@@ -50,17 +50,9 @@ jobs:
           python -m pip install --require-hashes -r requirements/requirements-dev.txt
           python -m pip install --no-build-isolation --no-deps -e .
 
-      - name: Ruff lint
-        run: ruff check src tests fuzz scripts
-
-      - name: Ruff format check
-        run: ruff format --check src tests fuzz scripts
-
-      - name: Mypy
-        run: mypy src
-
-      - name: Pytest
-        run: pytest -v --cov=grcevidence --cov-report=term-missing --cov-fail-under=90
+      # Ruff lint and format, mypy, and pytest with the 90% coverage floor.
+      - name: Lint, type-check and test
+        run: bash scripts/check.sh python
 
   cross-platform:
     # The package claims Windows and macOS support (evidence is often collected from
@@ -248,16 +240,9 @@ jobs:
           python -m pip install --require-hashes -r requirements/requirements-dev.txt
           python -m pip install --no-build-isolation --no-deps -e .
 
-      - name: Validate control crosswalk
-        run: grc-evidence coverage --check
-
-      - name: Generated docs are current
-        run: |
-          grc-evidence coverage --format markdown | diff -u docs/coverage.md -
-          grc-evidence collectors --format markdown | diff -u docs/collectors.md -
-
-      - name: Lambda package builds
-        run: python scripts/build_lambda.py
+      # Crosswalk check, generated docs current, and the Lambda package builds.
+      - name: Crosswalk, docs and Lambda build
+        run: bash scripts/check.sh crosswalk
 
   terraform:
     runs-on: ubuntu-latest
@@ -283,17 +268,6 @@ jobs:
         with:
           terraform_version: 1.14.6
 
-      - name: Format
-        run: terraform fmt -check -recursive deploy/terraform
-
-      - name: Validate collector module
-        working-directory: deploy/terraform
-        run: |
-          terraform init -backend=false -input=false
-          terraform validate
-
-      - name: Validate reader role module
-        working-directory: deploy/terraform/reader_role
-        run: |
-          terraform init -backend=false -input=false
-          terraform validate
+      # fmt -check, then init -backend=false and validate for both modules.
+      - name: Format and validate
+        run: bash scripts/check.sh terraform
