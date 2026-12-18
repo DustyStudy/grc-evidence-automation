@@ -4,6 +4,9 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Added
+- **Claude agent baseline.** `scripts/check.sh [python|crosswalk|terraform]` runs the fast checks (ruff, mypy, pytest with the 90% coverage floor; crosswalk, generated docs and the Lambda build; Terraform fmt and validate), quiet on success with a failure list at the end. The required `lint-and-test`, `crosswalk` and `terraform` CI jobs now call it, with the same job names. A Stop hook (`.claude/hooks/on-stop.sh`, cloud sessions only) runs it before Claude finishes. `REVIEW.md` sets the review rules, and `.github/CODEOWNERS` lists the risky paths. `.claude/settings.json` denies Claude's Edit tool on the hook, the settings files and `scripts/check.sh`; that is a guardrail only, since shell commands can still write them, and the required CI jobs are the real gate.
+
 ### Changed
 - **Breaking, `verify`:** `grc-evidence verify` exits 2 unless `--key-id` pins the signing key, or `--allow-unpinned` (new) or `--skip-signature` is passed. Before, an unpinned check that accepted unsigned runs and any key named in a manifest was the silent default.
 - **Terraform:** the evidence bucket policy denies an object-creating `s3:PutObject` under `evidence/` without `If-None-Match` (`DenyUnconditionalEvidenceWrites`), so "never overwrite" no longer rests on the client alone. `CopyObject` into `evidence/` is denied as a result. Checked with `terraform validate` and a text test, not applied live: before relying on it, and in GovCloud especially, confirm that a run still writes and that a `put_object` without `If-None-Match` is denied. A collector write failing with AccessDenied after this change means the partition does not set `s3:if-none-match`.
