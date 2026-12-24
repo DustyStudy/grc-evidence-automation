@@ -470,7 +470,7 @@ resource "aws_cloudwatch_log_group" "function" {
 
 #trivy:ignore:AWS-0066 X-Ray off by design; see the CKV_AWS_50 skip below.
 resource "aws_lambda_function" "collector" {
-  #checkov:skip=CKV_AWS_117:Calls only AWS/GCP APIs over TLS; a VPC would add NAT cost with no data-path benefit
+  #checkov:skip=CKV_AWS_117:Calls only AWS APIs and configured sinks over TLS; a VPC would add NAT cost with no data-path benefit
   #checkov:skip=CKV_AWS_116:Async retries are disabled (event invoke config below), so there is no retried event to dead-letter; a failed run raises the errors alarm and the next scheduled run collects again
   #checkov:skip=CKV_AWS_272:Deployed from a locally built zip; code signing needs a Signer profile the caller would have to own
   #checkov:skip=CKV_AWS_50:X-Ray adds cost and IAM scope for one scheduled function; CloudWatch Logs and the errors alarm cover diagnosis

@@ -120,7 +120,7 @@ class Reader:
 def _evidence(r: Reader, *, odd_keys: bool = False) -> Evidence:
     ev = Evidence(
         collector=r.text(20)[:20],
-        provider=r.choice(["aws", "gcp", r.text(8)]),
+        provider=r.choice(["aws", r.text(8)]),
         title=r.text(30),
         account=r.text(20)[:20],
         region=r.text(12)[:12],
@@ -286,7 +286,6 @@ _BASE_CONFIG: dict[str, Any] = {
     "regions": ["us-east-1"],
     "collectors": {"exclude": ["aws.backups"]},
     "parameters": {"max_access_key_age_days": 90, "sensitive_ports": [22, 3389]},
-    "gcp": {"projects": ["p"]},
     "sinks": [
         {"type": "local", "path": "./evidence"},
         {"type": "http", "url": "https://ingest.example.com/v1/evidence", "format": "bundle"},
@@ -305,8 +304,6 @@ _CONFIG_PATHS: list[list[Any]] = [
     ["parameters", "sensitive_ports"],
     ["parameters", "first_party_account_ids"],
     ["parameters", "identity_center_admin_account_ids"],
-    ["gcp"],
-    ["gcp", "projects"],
     ["sinks"],
     ["sinks", 0],
     ["sinks", 0, "path"],
