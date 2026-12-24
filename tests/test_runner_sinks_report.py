@@ -117,17 +117,6 @@ def test_run_isolates_a_failing_collector(monkeypatch):
     assert statuses["aws.iam_password_policy"] == Status.FAIL  # others still ran
 
 
-def test_run_gcp_projects_use_injected_clients():
-    from tests.test_models_catalog_gcp import FakeClients, _bucket
-
-    cfg = Config.from_dict(
-        {"gcp": {"projects": ["proj-1"]}, "collectors": {"include": ["gcp.storage_buckets"]}}
-    )
-    result = run(cfg, now=NOW, gcp_clients=FakeClients([_bucket("b", True, "enforced")]))
-    assert [e.id for e in result.evidence] == ["gcp.storage_buckets/proj-1/global"]
-    assert result.manifest.accounts == ["gcp:proj-1"] and result.evidence[0].status == Status.PASS
-
-
 # ----------------------------------------------------------------- local + report
 def test_local_sink_report_and_verify_roundtrip(tmp_path):
     result = deliver(run(_config(), now=NOW), [LocalSink(tmp_path)])

@@ -123,8 +123,8 @@ def test_http_sink_failure_never_echoes_the_token(monkeypatch, tmp_path):
     assert verify_run(tmp_path).problems == []
 
 
-# ------------------------------------------------------------- fix 4: no GCP from the Lambda
-def test_lambda_handler_rejects_gcp_projects_before_collecting(monkeypatch, tmp_path):
+# ------------------------------------------------------------- fix 4: a removed key stops the Lambda
+def test_lambda_handler_rejects_the_removed_gcp_key_before_collecting(monkeypatch, tmp_path):
     from grcevidence.lambda_handler import handler
 
     cfg = {
@@ -132,6 +132,6 @@ def test_lambda_handler_rejects_gcp_projects_before_collecting(monkeypatch, tmp_
         "sinks": [{"type": "local", "path": str(tmp_path)}],
     }
     monkeypatch.setenv("GRC_CONFIG", json.dumps(cfg))
-    with pytest.raises(ConfigError, match="GCP collectors are not packaged in the Lambda"):
+    with pytest.raises(ConfigError, match=r"unknown config key\(s\): \['gcp'\]"):
         handler({})
     assert not list(tmp_path.iterdir())

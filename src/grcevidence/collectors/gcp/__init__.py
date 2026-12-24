@@ -1,1 +1,0 @@
-"""GCP collectors (optional extra)."""

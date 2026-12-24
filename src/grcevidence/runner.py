@@ -54,7 +54,6 @@ class Config:
     include: list[str] = field(default_factory=list)
     exclude: list[str] = field(default_factory=list)
     parameters: Parameters = field(default_factory=Parameters)
-    gcp_projects: list[str] = field(default_factory=list)
     sinks: list[dict[str, Any]] = field(default_factory=list)
     use_fips_endpoint: bool = True  # every AWS client calls FIPS 140 validated endpoints
     signing_key_id: str | None = None  # asymmetric KMS key that signs each run manifest
@@ -68,7 +67,6 @@ class Config:
             "regions",
             "collectors",
             "parameters",
-            "gcp",
             "sinks",
             "use_fips_endpoint",
             "signing",
@@ -131,9 +129,6 @@ class Config:
             include=_strings(collectors.get("include") or [], "collectors.include"),
             exclude=_strings(collectors.get("exclude") or [], "collectors.exclude"),
             parameters=params,
-            gcp_projects=_strings(
-                _mapping(raw.get("gcp"), "gcp").get("projects") or [], "gcp.projects"
-            ),
             sinks=sinks,
             use_fips_endpoint=use_fips,
             signing_key_id=signing_key_id,
@@ -313,7 +308,6 @@ def run(
     session: Any = None,
     now: datetime | None = None,
     collectors: list[type[Collector]] | None = None,
-    gcp_clients: Any = None,
     sinks: list[Sink] | None = None,
 ) -> RunResult:
     """Run every selected collector across accounts/regions and return sealed evidence.
@@ -325,13 +319,11 @@ def run(
     started = now or datetime.now(UTC)
     base = session or aws_session(config.use_fips_endpoint)
     chosen = collectors if collectors is not None else select(config.include, config.exclude)
-    aws = [c for c in chosen if c.provider == "aws"]
-    gcp = [c for c in chosen if c.provider == "gcp"]
 
     evidence: list[Evidence] = []
     accounts_seen: list[str] = []
 
-    if aws:
+    if chosen:
         for acct in config.accounts or [AccountConfig()]:
             label = acct.id or acct.role_arn or "current"
             # No regions configured: the session's region (AWS_DEFAULT_REGION or the profile's;
@@ -374,18 +366,12 @@ def run(
                 accounts_seen.append(label)
                 continue
             accounts_seen.append(account_id)
-            for cls in aws:
+            for cls in chosen:
                 targets = regions[:1] if cls.scope == "global" else regions
                 for region in targets:
                     ctx = Context(account_id, region, sess, config.parameters, started)
                     ctx.use_fips_endpoint = config.use_fips_endpoint
                     evidence.append(cls().execute(ctx))
-
-    for project in config.gcp_projects:
-        accounts_seen.append(f"gcp:{project}")
-        for cls in gcp:
-            ctx = Context(project, "global", None, config.parameters, started, project, gcp_clients)
-            evidence.append(cls().execute(ctx))
 
     finished = datetime.now(UTC) if now is None else started
     # Microseconds so back-to-back runs sort in order: the chain lookup and verify rely on it.

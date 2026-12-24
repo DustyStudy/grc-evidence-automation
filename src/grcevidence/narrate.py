@@ -71,7 +71,7 @@ class Draft:
 
 
 def _masked(text: str, accounts: set[str]) -> str:
-    """``text`` without ARNs, 12-digit account IDs or any of ``accounts`` (GCP project IDs)."""
+    """``text`` without ARNs, 12-digit account IDs or any of ``accounts``."""
     text = ARN.sub("<arn>", text)
     for account in sorted(accounts, key=len, reverse=True):
         text = text.replace(account, "<account>")

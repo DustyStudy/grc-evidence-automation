@@ -111,13 +111,3 @@ aws.backups:
   iso27001: [A.5.30, A.8.13]
   nist_800_53: [CP-9]
   fedramp_20x: [KSI-RPL-ABO]
-gcp.storage_buckets:
-  soc2: [CC6.1, CC6.7, C1.1]
-  iso27001: [A.5.15, A.8.3]
-  nist_800_53: [AC-3, SC-28]
-  fedramp_20x: [KSI-IAM-ELP, KSI-SVC-SIN]
-gcp.firewall_exposure:
-  soc2: [CC6.6]
-  iso27001: [A.8.20, A.8.22]
-  nist_800_53: [SC-7]
-  fedramp_20x: [KSI-CNA-MAT, KSI-CNA-RNT, KSI-CNA-ULN]
