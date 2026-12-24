@@ -5,7 +5,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 ## [Unreleased]
 
 ### Removed
-- **Breaking: GCP support.** `gcp.storage_buckets` and `gcp.firewall_exposure`, the `gcp` config key, the `[gcp]` extra and its lock are gone; they were never run against a live project. A config that still has `gcp` is refused with `unknown config key(s)`. Evidence already collected from GCP still verifies and reports.
+- **Breaking: GCP support.** `gcp.storage_buckets` and `gcp.firewall_exposure`, the `gcp` config key, the `[gcp]` extra and its lock are gone; they were never run against a live project. A config that still has `gcp` is refused with `unknown config key(s)`, and one that names either collector under `collectors.include` or `collectors.exclude` is refused with `unknown collector`. Every run's `config_sha256` changes once, because the hashed config no longer has a GCP project list. Evidence already collected from GCP still verifies and reports.
 
 ### Added
 - **Claude agent baseline.** `scripts/check.sh [python|crosswalk|terraform]` runs the fast checks (ruff, mypy, pytest with the 90% coverage floor; crosswalk, generated docs and the Lambda build; Terraform fmt and validate), quiet on success with a failure list at the end. The required `lint-and-test`, `crosswalk` and `terraform` CI jobs now call it, with the same job names. A Stop hook (`.claude/hooks/on-stop.sh`, cloud sessions only) runs it before Claude finishes. `REVIEW.md` sets the review rules, and `.github/CODEOWNERS` lists the risky paths. `.claude/settings.json` denies Claude's Edit tool on the hook, the settings files and `scripts/check.sh`; that is a guardrail only, since shell commands can still write them, and the required CI jobs are the real gate.

@@ -247,7 +247,6 @@ def load_all() -> dict[str, type[Collector]]:
 def select(
     include: list[str] | None = None,
     exclude: list[str] | None = None,
-    provider: str | None = None,
 ) -> list[type[Collector]]:
     everything = load_all()
     for name in [*(include or []), *(exclude or [])]:
@@ -256,9 +255,7 @@ def select(
     chosen = [
         c
         for cid, c in everything.items()
-        if (not include or cid in include)
-        and cid not in (exclude or [])
-        and (provider is None or c.provider == provider)
+        if (not include or cid in include) and cid not in (exclude or [])
     ]
     return chosen
 
