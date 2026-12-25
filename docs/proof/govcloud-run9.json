@@ -1,0 +1,233 @@
+{
+  "run": 9,
+  "date_utc": "2026-12-24 to 2026-12-25",
+  "partition": "aws-us-gov",
+  "region": "us-gov-west-1",
+  "use_fips_endpoint": true,
+  "accounts": {
+    "collector": "member A (masked)"
+  },
+  "revisions": {
+    "collector_and_module": "c941267 (main, unreleased, after v0.5.0)",
+    "lambda_zip": "built locally from c941267, sha256 ca55ac2b319fd5459dfd704c31c6cfdff94629d911ad2de6f0ecc3eab8306ae1"
+  },
+  "botocore": {
+    "cli": "1.43.98",
+    "lambda": "hash-locked requirements/requirements-lambda.txt"
+  },
+  "steps": [
+    {
+      "at": "2026-12-24T15:13:08+00:00",
+      "what": "Lambda run delivers to S3 and both http sinks",
+      "expected": "3 sinks ok, signed",
+      "actual": "{'errorMessage': '1 evidence record(s) have status error in run 20261224T151228579942Z-09556a5c', 'errorType': 'RuntimeError', 'requestId': '96f348ee-9023-4422-b902-69c43b99fa4e', 'stackTrace': ['  File \"/var/task/grcevidence/lambda_handler.py\", line 75, in handler\\n    raise RuntimeError(\\n']}",
+      "ok": false,
+      "note": "Fixture gap, not a collector bug: identity_center_admin_account_ids was unset, so aws.identity_center was an error by design (F3). All three sinks were ok. Set in Terraform, then rerun."
+    },
+    {
+      "at": "2026-12-24T15:13:16+00:00",
+      "what": "purge the newest manifest by VersionId while locked (until 2026-12-25T15:12Z)",
+      "expected": "AccessDenied",
+      "actual": "AccessDenied: Access Denied because object protected by object lock.",
+      "ok": true
+    },
+    {
+      "at": "2026-12-24T15:13:21+00:00",
+      "what": "the EventBridge rule started a run",
+      "expected": ">= 1",
+      "actual": "0 rule invocation(s); runs in the bucket: ['20261224T151228579942Z-09556a5c']",
+      "ok": false,
+      "note": "Checked minutes after the apply; the rule had not been due yet."
+    },
+    {
+      "at": "2026-12-24T15:16:49+00:00",
+      "what": "Lambda run delivers to S3 and both http sinks",
+      "expected": "3 sinks ok, signed",
+      "actual": "{'run_id': '20261224T151612596292Z-1877b3ec', 'accounts': ['<member A>'], 'counts': {'not_applicable': 8, 'pass': 6, 'fail': 8}, 'errors': 0, 'sinks': {'s3://grc-run9-<member A>-us-gov-west-1/evidence': 'ok', 'http:https://<api-id>.execute-api.us-gov-west-1.amazonaws.com/v1/bearer': 'ok', 'http:https://<api-id>.execute-api.us-gov-west-1.amazonaws.com/v1/oauth': 'ok'}, 'dry_run': False, 'signed': True, 'previous_run_id': '20261224T151228579942Z-09556a5c'}",
+      "ok": true
+    },
+    {
+      "at": "2026-12-24T15:16:57+00:00",
+      "what": "bearer sink (secretsmanager:): 429 then 200 with the manifest hash as idempotency key",
+      "expected": [
+        [
+          429,
+          "bb6902f746e9a8ba46de914b4181641db7390c5dbc22b414197669bf300c4fe7"
+        ],
+        [
+          200,
+          "bb6902f746e9a8ba46de914b4181641db7390c5dbc22b414197669bf300c4fe7"
+        ]
+      ],
+      "actual": "[(429, 'bb6902f746e9a8ba46de914b4181641db7390c5dbc22b414197669bf300c4fe7'), (200, 'bb6902f746e9a8ba46de914b4181641db7390c5dbc22b414197669bf300c4fe7')]",
+      "ok": true
+    },
+    {
+      "at": "2026-12-24T15:16:57+00:00",
+      "what": "oauth2 sink (secretsmanager: and ssm:) fetched a token",
+      "expected": "[200, ...]",
+      "actual": "[200]",
+      "ok": true
+    },
+    {
+      "at": "2026-12-24T15:16:57+00:00",
+      "what": "oauth2 sink: one accepted POST per evidence record",
+      "expected": 22,
+      "actual": "16",
+      "ok": false,
+      "note": "Harness read the log 5 s after the first match. A recount matched all 22 stored record hashes with accepted posts, each 429 then 200. Harness fixed, then rerun."
+    },
+    {
+      "at": "2026-12-24T15:16:58+00:00",
+      "what": "PutObject under evidence/ without If-None-Match, as the account admin",
+      "expected": "AccessDenied",
+      "actual": "AccessDenied: User: arn:aws-us-gov:sts::<member A>:assumed-role/<admin SSO role>/<session> is not authorized to perform: s3:PutObject on resource: \"arn:aws-us-gov:s3:::grc-run9-<member A>-us-gov-west-1/evidence/run9-probe\" with an explicit deny in a resource-based policy",
+      "ok": true
+    },
+    {
+      "at": "2026-12-24T15:16:59+00:00",
+      "what": "overwrite of an existing manifest with If-None-Match",
+      "expected": "PreconditionFailed",
+      "actual": "PreconditionFailed",
+      "ok": true
+    },
+    {
+      "at": "2026-12-24T15:17:16+00:00",
+      "what": "pinned verify as an auditor whose only access is the module's grants",
+      "expected": "exit 0",
+      "actual": "exit 0: NOTE: S3: checked the current version of each object only, plus delete markers on each manifest.json (a version purged with DeleteObjectVersion leaves none)\nOK: 2 run(s) verified (manifest and evidence hashes, 2 signature(s), chain links)",
+      "ok": true
+    },
+    {
+      "at": "2026-12-24T15:17:17+00:00",
+      "what": "auditor deletes a manifest",
+      "expected": "AccessDenied",
+      "actual": "AccessDenied: User: arn:aws-us-gov:sts::<member A>:assumed-role/grc-run9-auditor/run9 is not authorized to perform: s3:DeleteObject on resource: \"arn:aws-us-gov:s3:::grc-run9-<member A>-us-gov-west-1/evidence/dt=2026-12-24/20261224T151612596292Z-1877b3ec/manifest.json\" because no identity-based policy allows the s3:DeleteObject action",
+      "ok": true
+    },
+    {
+      "at": "2026-12-24T15:17:21+00:00",
+      "what": "the EventBridge rule started a run",
+      "expected": ">= 1",
+      "actual": "0 rule invocation(s); runs in the bucket: ['20261224T151228579942Z-09556a5c', '20261224T151612596292Z-1877b3ec']",
+      "ok": false,
+      "note": "Still before the first hourly firing."
+    },
+    {
+      "at": "2026-12-24T15:17:41+00:00",
+      "what": "oauth2 sink: recount for run 20261224T151612596292Z-1877b3ec, stored record hashes against accepted idempotency keys",
+      "expected": "same 22 hashes",
+      "actual": "stored 22, accepted 22, same hashes True; status patterns per record: {(429, 200): 22}; stored but never accepted: 0",
+      "ok": true
+    },
+    {
+      "at": "2026-12-24T15:19:09+00:00",
+      "what": "Lambda run delivers to S3 and both http sinks",
+      "expected": "3 sinks ok, signed",
+      "actual": "{'run_id': '20261224T151835236389Z-6dabb1f6', 'accounts': ['<member A>'], 'counts': {'not_applicable': 8, 'pass': 6, 'fail': 8}, 'errors': 0, 'sinks': {'s3://grc-run9-<member A>-us-gov-west-1/evidence': 'ok', 'http:https://<api-id>.execute-api.us-gov-west-1.amazonaws.com/v1/bearer': 'ok', 'http:https://<api-id>.execute-api.us-gov-west-1.amazonaws.com/v1/oauth': 'ok'}, 'dry_run': False, 'signed': True, 'previous_run_id': '20261224T151612596292Z-1877b3ec'}",
+      "ok": true
+    },
+    {
+      "at": "2026-12-24T15:19:19+00:00",
+      "what": "bearer sink (secretsmanager:): 429 then 200 with the manifest hash as idempotency key",
+      "expected": [
+        [
+          429,
+          "b87f4f23a7a799c1db2478cbf94e8ac3516bf0831ce18f1be0462ced4b2dea50"
+        ],
+        [
+          200,
+          "b87f4f23a7a799c1db2478cbf94e8ac3516bf0831ce18f1be0462ced4b2dea50"
+        ]
+      ],
+      "actual": "[(429, 'b87f4f23a7a799c1db2478cbf94e8ac3516bf0831ce18f1be0462ced4b2dea50'), (200, 'b87f4f23a7a799c1db2478cbf94e8ac3516bf0831ce18f1be0462ced4b2dea50')]",
+      "ok": true
+    },
+    {
+      "at": "2026-12-24T15:19:19+00:00",
+      "what": "oauth2 sink (secretsmanager: and ssm:) fetched a token",
+      "expected": "[200, ...]",
+      "actual": "[200]",
+      "ok": true
+    },
+    {
+      "at": "2026-12-24T15:19:19+00:00",
+      "what": "oauth2 sink: one accepted POST per evidence record",
+      "expected": 22,
+      "actual": "22",
+      "ok": true
+    },
+    {
+      "at": "2026-12-24T15:19:21+00:00",
+      "what": "PutObject under evidence/ without If-None-Match, as the account admin",
+      "expected": "AccessDenied",
+      "actual": "AccessDenied: User: arn:aws-us-gov:sts::<member A>:assumed-role/<admin SSO role>/<session> is not authorized to perform: s3:PutObject on resource: \"arn:aws-us-gov:s3:::grc-run9-<member A>-us-gov-west-1/evidence/run9-probe\" with an explicit deny in a resource-based policy",
+      "ok": true
+    },
+    {
+      "at": "2026-12-24T15:19:23+00:00",
+      "what": "overwrite of an existing manifest with If-None-Match",
+      "expected": "PreconditionFailed",
+      "actual": "PreconditionFailed",
+      "ok": true
+    },
+    {
+      "at": "2026-12-24T15:19:51+00:00",
+      "what": "pinned verify as an auditor whose only access is the module's grants",
+      "expected": "exit 0",
+      "actual": "exit 0: NOTE: S3: checked the current version of each object only, plus delete markers on each manifest.json (a version purged with DeleteObjectVersion leaves none)\nOK: 3 run(s) verified (manifest and evidence hashes, 3 signature(s), chain links)",
+      "ok": true
+    },
+    {
+      "at": "2026-12-24T15:19:52+00:00",
+      "what": "auditor deletes a manifest",
+      "expected": "AccessDenied",
+      "actual": "AccessDenied: User: arn:aws-us-gov:sts::<member A>:assumed-role/grc-run9-auditor/run9 is not authorized to perform: s3:DeleteObject on resource: \"arn:aws-us-gov:s3:::grc-run9-<member A>-us-gov-west-1/evidence/dt=2026-12-24/20261224T151835236389Z-6dabb1f6/manifest.json\" because no identity-based policy allows the s3:DeleteObject action",
+      "ok": true
+    },
+    {
+      "at": "2026-12-24T16:14:22+00:00",
+      "what": "the EventBridge rule started a run",
+      "expected": ">= 1",
+      "actual": "1 rule invocation(s); runs in the bucket: ['20261224T151228579942Z-09556a5c', '20261224T151612596292Z-1877b3ec', '20261224T151835236389Z-6dabb1f6', '20261224T161111250489Z-e9311988']",
+      "ok": true
+    },
+    {
+      "at": "2026-12-24T16:14:53+00:00",
+      "what": "the scheduled run 20261224T161111250489Z-e9311988, from its manifest and the Lambda log",
+      "expected": "0 errors, 3 sinks ok, signed, chained to the run before",
+      "actual": "counts fail=8, not_applicable=8, pass=6; errors 0; s3, bearer and oauth sinks ok; signed true; previous 20261224T151835236389Z-6dabb1f6 with sha256 b87f4f23a7a799c1db2478cbf94e8ac3516bf0831ce18f1be0462ced4b2dea50. Its signature was not checked with verify before the manifest was purged",
+      "ok": true
+    },
+    {
+      "at": "2026-12-24T16:14:53+00:00",
+      "what": "disable the EventBridge rule",
+      "expected": "DISABLED",
+      "actual": "DISABLED",
+      "ok": true
+    },
+    {
+      "at": "2026-12-24T16:15:54+00:00",
+      "what": "missed-run alarm after 25 hours without a run",
+      "expected": "OK, then ALARM",
+      "actual": "ALARM; last run 2026-12-24T16:11Z; ['2026-12-24T15:24Z Alarm updated from INSUFFICIENT_DATA to ALARM']",
+      "ok": false,
+      "note": "The start-up alarm of a new stack (see the run 9 notes); the check rejects it on purpose."
+    },
+    {
+      "at": "2026-12-25T20:33:43+00:00",
+      "what": "missed-run alarm after 25 hours without a run",
+      "expected": "OK, then ALARM",
+      "actual": "ALARM; last run 2026-12-24T16:11Z; ['2026-12-25T18:24Z Alarm updated from OK to ALARM', '2026-12-24T16:24Z Alarm updated from ALARM to OK', '2026-12-24T15:24Z Alarm updated from INSUFFICIENT_DATA to ALARM']",
+      "ok": true
+    },
+    {
+      "at": "2026-12-25T20:34:40+00:00",
+      "what": "after the lock expired, the newest manifest was purged by VersionId: verify still passes (documented limit)",
+      "expected": "exit 0",
+      "actual": "exit 0: NOTE: S3: checked the current version of each object only, plus delete markers on each manifest.json (a version purged with DeleteObjectVersion leaves none)\nOK: 3 run(s) verified (manifest and evidence hashes, 3 signature(s), chain links)",
+      "ok": true
+    }
+  ],
+  "teardown": "46 resources destroyed from a saved plan on 2026-12-25; both buckets emptied first (134 versions); 3 KMS keys PendingDeletion, due 2027-01-01; no other grc-run9 resource found"
+}
