@@ -16,7 +16,7 @@ See the root [README](../../README.md#deploy) for a module call. Key inputs:
 | `auditor_principal_arns` | Default `[]`. IAM principals that may read evidence and verify signatures; see Auditor access below |
 | `target_role_arns` | Member-account reader roles the function may assume |
 | `secret_arns` | Secrets Manager secrets the function may read (HTTP sink credentials) |
-| `ssm_parameter_arns`, `ssm_kms_key_arns` | SSM parameters the function may read for `ssm:/path` sink auth references, and the customer-managed KMS keys that encrypt them (SecureString). Both default to `[]` |
+| `ssm_parameter_arns`, `ssm_kms_key_arns` | SSM parameters the function may read for `ssm:/path` sink auth references, and the customer-managed KMS keys that encrypt them (SecureString). List the customer-managed key of a Secrets Manager secret in `ssm_kms_key_arns` too: it grants `kms:Decrypt` on the key, whichever service calls. Both default to `[]` |
 | `reserved_concurrent_executions` | Defaults to 1 (runs must not overlap). Set to `-1` in an account whose Lambda concurrency quota is at the AWS floor of 10, where any reservation fails apply |
 | `object_lock_days`, `object_lock_mode` | Immutability. **Must be chosen at bucket creation**: changing `object_lock_days` between `0` and a positive value later replaces the bucket. `object_lock_days` is **required** (no default); `0` is an explicit opt-out. `object_lock_mode` defaults to `COMPLIANCE`, which cannot be shortened or removed by anyone, including you; `GOVERNANCE` can be bypassed with `s3:BypassGovernanceRetention` |
 | `evidence_expiration_days` | Retention. Align with your audit period and data-retention policy. Plan fails if it is shorter than `object_lock_days` |
@@ -35,5 +35,6 @@ See the root [README](../../README.md#deploy) for a module call. Key inputs:
 - **Key destroy protection:** the evidence key and the signing key have `prevent_destroy = true`, so `terraform destroy`, a change that replaces either key, or setting `enable_signing = false` after the signing key exists fails at plan. To remove a key deliberately, delete the `lifecycle` block from that `aws_kms_key` in `main.tf` or `signing.tf` first.
 - **GovCloud guard:** a `check` block (`govcloud_region`) fails its assertion when the partition is `aws-us-gov` and the provider region is not `us-gov-west-1` or `us-gov-east-1`. It always passes in other partitions. Terraform reports failed checks as warnings on plan and apply; it does not stop the run.
 - **Verify before scheduling:** `aws lambda invoke --function-name grc-evidence --payload '{"dry_run": true}' --cli-binary-format raw-in-base64-out out.json` collects but writes nothing, so permission errors show up as `error` records in the logs.
+- **The missed-run alarm fires once on a new stack.** Its first evaluation covers 25 hours from before the stack existed, all empty. It clears at the next hourly evaluation after a run (seen live: one hour). Expect one notification if `alarm_actions` is set.
 - **Region attribute:** the module uses `data.aws_region.current.region` (provider 6.x).
 - **State:** the module does not configure a backend. Use your own remote state.

@@ -75,4 +75,4 @@ Before pointing this at a real platform, check:
 
 ## Testing without a vendor
 
-`dry_run: true` builds payloads and writes nothing. The test suite runs the sink against a local HTTP server covering bearer, OAuth2, retries, redirects, size limits and templates (`tests/test_runner_sinks_report.py`).
+`dry_run: true` builds payloads and writes nothing. The test suite runs the sink against a local HTTP server covering bearer, OAuth2, retries, redirects, size limits and templates (`tests/test_runner_sinks_report.py`). Bearer, OAuth2, the 429 retry and idempotency keys also ran live, from the Lambda to a test HTTPS endpoint ([run 9](live-deployment-verification.md)).

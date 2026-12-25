@@ -1,6 +1,7 @@
 # Live deployment verification
 
-Eight live runs: run 8 takes the released v0.5.0 CLI and Lambda zip back to
+Nine live runs: run 9 covers the HTTP sink, secret lookups, the new conditional-write
+policy and the missed-run alarm in GovCloud; run 8 takes the released v0.5.0 CLI and Lambda zip back to
 the run 7 GovCloud stack to prove the release-review fixes and the paths run 7
 skipped; run 7 is the first in AWS GovCloud (US), from the command line
 and as the Lambda stack, run 6 takes a GitHub OIDC trust drift from finding to Terraform
@@ -9,6 +10,66 @@ account and the real schedule for two days, run 4 checks delete-marker
 detection and the new privileged-access attributes from the command line, run 3 repeats run 2 after
 the two bugs it found were fixed, run 2 covers KMS manifest signing and the
 hash chain, and run 1 is the first deployment of an earlier build.
+
+## Run 9 (2026-12-24 to 2026-12-25): the HTTP sink, secret lookups and the missed-run alarm in GovCloud
+
+A new throwaway stack in one GovCloud member account, `us-gov-west-1`, FIPS on,
+to run what runs 7 and 8 left out. Dates are UTC. Account and API IDs are
+masked. Every step, with its expected and actual output, is in
+[`proof/govcloud-run9.json`](proof/govcloud-run9.json).
+
+- **Revision:** `c941267` (`main`, unreleased, after v0.5.0), `src` and
+  `deploy/terraform` unmodified, the Lambda zip built from it. GCP support was
+  removed from `main` afterwards (PR 93); this run didn't use it.
+- **Stack:** the module with signing, Object Lock `COMPLIANCE` for 1 day, an
+  hourly schedule and two `http` sinks, plus a test ingestion endpoint: an API
+  Gateway HTTP API (public TLS certificate) in front of a Lambda that checks the
+  credentials and answers the first attempt for each idempotency key with 429.
+- **Result:** four runs, all signed and chained; the last three had 22 records
+  and no errors. Every check passed in the end. Five steps in the JSON are marked failed, each with its
+  cause: one missing fixture setting and four checks made too early or read too
+  soon. None was a collector bug.
+
+| Check | Result |
+|---|---|
+| `http` sink, bearer, `bundle`, token from `secretsmanager:name#key` | 429 with `Retry-After`, then 200; the `Idempotency-Key` was the manifest's SHA-256 both times |
+| `http` sink, OAuth2 client credentials, `per_evidence`, client secret from `ssm:` (SecureString under a customer-managed key) | one token request, then 22 records accepted, each after one 429; the accepted keys equal the 22 stored record hashes |
+| `DenyUnconditionalEvidenceWrites` (PR 86) | the collector still writes; as the account admin, a `PutObject` under `evidence/` without `If-None-Match` is refused by an explicit deny in the bucket policy, and one over an existing manifest gets `PreconditionFailed` |
+| Auditor with no identity policy, only the module's `auditor_principal_arns` grants | pinned `verify` passes on 3 runs with 3 signatures; deleting a manifest is denied |
+| Schedule | the rule started one run of this build at 16:11 on 2026-12-24: 0 errors, signed, all three sinks ok; the rule was then disabled |
+| Missed-run alarm | `OK` at 16:24 on 2026-12-24, `ALARM` at 18:24 on 2026-12-25, 26 hours after the last run |
+| Delete the newest manifest by `VersionId` while locked | `AccessDenied because object protected by object lock` |
+| The same after its retention ended | allowed, and `verify` then passes on the 3 runs left: a purged version leaves no marker, so only Object Lock (or a copy elsewhere) protects against it |
+
+### What running it found
+
+**A new stack raises the missed-run alarm once.** It went to `ALARM` at 15:24,
+minutes after the apply and with runs already succeeding, and cleared at 16:24.
+Its first evaluation covers the 25 full hours before the stack existed, and
+`FILL(m1, 0)` makes those zeros. It clears itself at the next hourly evaluation
+after a run. Not changed; documented in
+[`deploy/terraform/README.md`](../deploy/terraform/README.md#notes).
+
+### What run 9 does not show
+
+- **A specific GRC vendor's API.** The endpoint was a test receiver.
+- **The sink's failure paths over real TLS.** No request was redirected or had
+  its credentials rejected; the redirect refusal is tested against a local server.
+- **A second account, or a delegated Identity Center administrator.** This run
+  collected from one member account.
+- **Real findings from GuardDuty, Security Hub, Config or Inspector.** The run
+  didn't set any up.
+- **A released build.** This is `main` after v0.5.0; the next release's own zip
+  has not run.
+
+### Run 9 teardown
+
+On 2026-12-25, after the last retention ended: both buckets were emptied (134
+versions), the two `prevent_destroy` keys were removed from Terraform state, 46
+resources were destroyed from a saved plan, and the keys were scheduled for
+deletion with a 7-day window. Afterwards the state was empty and no bucket,
+function, role, alarm, rule, log group, secret, parameter, API or key alias of
+the stack was left; the three KMS keys are `PendingDeletion`, due 2027-01-01.
 
 ## Run 8 (2026-12-08): the v0.5.0 release in GovCloud
 
@@ -72,7 +133,8 @@ locked run each day until it is disabled).
 
 ### What run 8 does not show
 
-These paths have still never run live:
+As of run 8, these paths had never run live (run 9 covers the missed-run alarm, the
+HTTP sink and secret lookups):
 
 - **The missed-run alarm in GovCloud.** It needs 25 hours without a run, which didn't fit before teardown. Run 5 showed it fire and clear in the commercial partition.
 - **A delegated Identity Center administrator.** The organization has none.
