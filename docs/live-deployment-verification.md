@@ -15,8 +15,8 @@ hash chain, and run 1 is the first deployment of an earlier build.
 
 A new throwaway stack in one GovCloud member account, `us-gov-west-1`, FIPS on,
 to run what runs 7 and 8 left out. Dates are UTC. Account and API IDs are
-masked. Every step, with its expected and actual output, is in
-[`proof/govcloud-run9.json`](proof/govcloud-run9.json).
+masked. The checks, with expected and actual output, are in
+[`proof/govcloud-run9.json`](proof/govcloud-run9.json), which also summarises the teardown.
 
 - **Revision:** `c941267` (`main`, unreleased, after v0.5.0), `src` and
   `deploy/terraform` unmodified, the Lambda zip built from it. GCP support was
@@ -25,29 +25,31 @@ masked. Every step, with its expected and actual output, is in
   hourly schedule and two `http` sinks, plus a test ingestion endpoint: an API
   Gateway HTTP API (public TLS certificate) in front of a Lambda that checks the
   credentials and answers the first attempt for each idempotency key with 429.
-- **Result:** four runs, all signed and chained; the last three had 22 records
-  and no errors. Every check passed in the end. Five steps in the JSON are marked failed, each with its
+- **Result:** four signed, chained runs; the last three had 22 records and no
+  errors. `verify` checked the first three; the fourth, the scheduled run, was
+  read from its manifest and log. Every check passed in the end. Five steps in the JSON are marked failed, each with its
   cause: one missing fixture setting and four checks made too early or read too
   soon. None was a collector bug.
 
 | Check | Result |
 |---|---|
 | `http` sink, bearer, `bundle`, token from `secretsmanager:name#key` | 429 with `Retry-After`, then 200; the `Idempotency-Key` was the manifest's SHA-256 both times |
-| `http` sink, OAuth2 client credentials, `per_evidence`, client secret from `ssm:` (SecureString under a customer-managed key) | one token request, then 22 records accepted, each after one 429; the accepted keys equal the 22 stored record hashes |
+| `http` sink, OAuth2 client credentials, `per_evidence`, client secret from `ssm:` (SecureString under a customer-managed key) | one token request, then 22 records accepted, each after one 429, with accepted keys equal to the 22 stored record hashes (recount of the 15:16 run); the 15:18 run also had 22 accepted |
 | `DenyUnconditionalEvidenceWrites` (PR 86) | the collector still writes; as the account admin, a `PutObject` under `evidence/` without `If-None-Match` is refused by an explicit deny in the bucket policy, and one over an existing manifest gets `PreconditionFailed` |
 | Auditor with no identity policy, only the module's `auditor_principal_arns` grants | pinned `verify` passes on 3 runs with 3 signatures; deleting a manifest is denied |
 | Schedule | the rule started one run of this build at 16:11 on 2026-12-24: 0 errors, signed, all three sinks ok; the rule was then disabled |
 | Missed-run alarm | `OK` at 16:24 on 2026-12-24, `ALARM` at 18:24 on 2026-12-25, 26 hours after the last run |
-| Delete the newest manifest by `VersionId` while locked | `AccessDenied because object protected by object lock` |
-| The same after its retention ended | allowed, and `verify` then passes on the 3 runs left: a purged version leaves no marker, so only Object Lock (or a copy elsewhere) protects against it |
+| Delete the only run's manifest by `VersionId` while locked | `AccessDenied because object protected by object lock` |
+| Delete the newest manifest (the scheduled run's) by `VersionId` after its retention ended | allowed, and `verify` then passes on the 3 runs left: purging the newest run leaves neither a marker nor a broken chain link, so only Object Lock (or a copy elsewhere) protects against that |
 
 ### What running it found
 
 **A new stack raises the missed-run alarm once.** It went to `ALARM` at 15:24,
 minutes after the apply and with runs already succeeding, and cleared at 16:24.
 Its first evaluation covers the 25 full hours before the stack existed, and
-`FILL(m1, 0)` makes those zeros. It clears itself at the next hourly evaluation
-after a run. Not changed; documented in
+`FILL(m1, 0)` makes those zeros. It cleared within about an hour of the first
+runs, which were started by hand; on a daily schedule with no manual run it can
+stay in `ALARM` until after the first scheduled one. Not changed; documented in
 [`deploy/terraform/README.md`](../deploy/terraform/README.md#notes).
 
 ### What run 9 does not show
@@ -67,7 +69,7 @@ after a run. Not changed; documented in
 On 2026-12-25, after the last retention ended: both buckets were emptied (134
 versions), the two `prevent_destroy` keys were removed from Terraform state, 46
 resources were destroyed from a saved plan, and the keys were scheduled for
-deletion with a 7-day window. Afterwards the state was empty and no bucket,
+deletion with a 7-day window. Afterwards no bucket,
 function, role, alarm, rule, log group, secret, parameter, API or key alias of
 the stack was left; the three KMS keys are `PendingDeletion`, due 2027-01-01.
 

@@ -114,6 +114,13 @@
       "note": "Still before the first hourly firing."
     },
     {
+      "at": "2026-12-24T15:17:41+00:00",
+      "what": "oauth2 sink: recount for run 20261224T151612596292Z-1877b3ec, stored record hashes against accepted idempotency keys",
+      "expected": "same 22 hashes",
+      "actual": "stored 22, accepted 22, same hashes True; status patterns per record: {(429, 200): 22}; stored but never accepted: 0",
+      "ok": true
+    },
+    {
       "at": "2026-12-24T15:19:09+00:00",
       "what": "Lambda run delivers to S3 and both http sinks",
       "expected": "3 sinks ok, signed",
@@ -183,6 +190,20 @@
       "what": "the EventBridge rule started a run",
       "expected": ">= 1",
       "actual": "1 rule invocation(s); runs in the bucket: ['20261224T151228579942Z-09556a5c', '20261224T151612596292Z-1877b3ec', '20261224T151835236389Z-6dabb1f6', '20261224T161111250489Z-e9311988']",
+      "ok": true
+    },
+    {
+      "at": "2026-12-24T16:14:53+00:00",
+      "what": "the scheduled run 20261224T161111250489Z-e9311988, from its manifest and the Lambda log",
+      "expected": "0 errors, 3 sinks ok, signed, chained to the run before",
+      "actual": "counts fail=8, not_applicable=8, pass=6; errors 0; s3, bearer and oauth sinks ok; signed true; previous 20261224T151835236389Z-6dabb1f6 with sha256 b87f4f23a7a799c1db2478cbf94e8ac3516bf0831ce18f1be0462ced4b2dea50. Its signature was not checked with verify before the manifest was purged",
+      "ok": true
+    },
+    {
+      "at": "2026-12-24T16:14:53+00:00",
+      "what": "disable the EventBridge rule",
+      "expected": "DISABLED",
+      "actual": "DISABLED",
       "ok": true
     },
     {
