@@ -1,4 +1,4 @@
-"""CIDR helpers shared by the AWS and GCP network-exposure collectors."""
+"""CIDR helpers for the network-exposure collector."""
 
 from __future__ import annotations
 

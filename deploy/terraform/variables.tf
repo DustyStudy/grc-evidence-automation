@@ -45,7 +45,7 @@ variable "use_fips_endpoint" {
 variable "collector_config" {
   description = <<-EOT
     Collector configuration (same schema as the YAML config file, minus `sinks`):
-    accounts, regions, collectors, parameters, gcp. The S3 evidence bucket created
+    accounts, regions, collectors, parameters. The S3 evidence bucket created
     by this module is always added as a sink.
   EOT
   type        = any

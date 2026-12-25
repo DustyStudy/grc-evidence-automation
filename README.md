@@ -8,9 +8,13 @@
 
 **Scheduled, tamper-evident cloud control evidence, mapped to SOC 2, ISO/IEC 27001:2022, NIST SP 800-53 and FedRAMP 20x Key Security Indicators.**
 
-Read-only Python collectors gather configuration evidence from AWS (and optionally GCP), tag each record with the SOC 2 criteria, ISO 27001 Annex A controls, NIST 800-53 controls and FedRAMP 20x KSIs it is relevant to, seal it with a SHA-256, and deliver it on a schedule to an encrypted S3 evidence store and/or a GRC-platform ingestion API. Deploys as a Lambda with Terraform.
+Read-only Python collectors gather configuration evidence from AWS, tag each record with the SOC 2 criteria, ISO 27001 Annex A controls, NIST 800-53 controls and FedRAMP 20x KSIs it is relevant to, seal it with a SHA-256, and deliver it on a schedule to an encrypted S3 evidence store and/or a GRC-platform ingestion API. Deploys as a Lambda with Terraform.
 
 [Collect evidence](#quick-start) · [Verify an evidence set](#integrity-signing-chain-and-verify) · [Auditor permissions](#auditor-access)
+
+A 46-second walkthrough (narrated, with captions):
+
+https://github.com/user-attachments/assets/91a6b81a-0990-44f8-a1b9-3ed8fb5b0ffe
 
 **Verified live:** at revision `2e89830`, the Terraform stack ran for three days in a real AWS account with Object Lock (`COMPLIANCE`) and a second account read through `reader_role`. Two unattended scheduled runs and three manual ones were signed, hash-chained and error-free, and a pinned `verify` passed on all five. Real calls made as the collector role that it must not make were denied, and so were deleting locked versions or shortening their retention. A newest run hidden by a delete marker failed `verify`. The test also found that the missed-run alarm never fired after runs stopped; [PR 68](https://github.com/DustyStudy/grc-evidence-automation/pull/68) fixes it, and the fixed alarm fired and cleared live. Earlier runs (September 2026, `20131a7` and `df02dc4`) covered signing and tampering on copies and found three bugs, all fixed.
 
@@ -34,7 +38,7 @@ Built for the "evidence, not screenshots" problem: a crosswalk in the spirit of 
 
 | | |
 |---|---|
-| **24 collectors** | 22 AWS: IAM (MFA, password policy, access-key hygiene, admin principals), S3 exposure and encryption, CloudTrail, KMS rotation, EBS/RDS encryption, security-group exposure, GuardDuty/Security Hub, AWS Config, VPC flow logs, backups, ACM certificates, EKS, Identity Center, Secrets Manager rotation, Inspector vulnerability scanning, WAF; 2 GCP: Cloud Storage and firewall exposure (CLI only, see [Limitations](#limitations)). Each collector needs the read actions listed in the Terraform reader role, so re-apply the reader role in each member account after upgrading. [Reference](docs/collectors.md) |
+| **22 collectors** | IAM (MFA, password policy, access-key hygiene, admin principals), S3 exposure and encryption, CloudTrail, KMS rotation, EBS/RDS encryption, security-group exposure, GuardDuty/Security Hub, AWS Config, VPC flow logs, backups, ACM certificates, EKS, Identity Center, Secrets Manager rotation, Inspector vulnerability scanning, WAF. Each collector needs the read actions listed in the Terraform reader role, so re-apply the reader role in each member account after upgrading. [Reference](docs/collectors.md) |
 | **Control crosswalk** | Every collector maps to SOC 2 criteria, ISO 27001:2022 Annex A, NIST 800-53 controls and FedRAMP 20x KSIs, kept in [`collector_map.yaml`](src/grcevidence/data/collector_map.yaml) and validated in CI. |
 | **Honest coverage report** | Shows which controls have automated evidence, and which technical controls are gaps. Organizational controls (policies, board oversight, HR) are marked as outside what any collector can prove. The percentages are over the controls this tool maps (a curated subset of each catalog, for example the 22 NIST 800-53 controls the collectors reference), not over the full SOC 2, ISO 27001 or NIST 800-53 catalogs. [SOC 2 / ISO / NIST coverage](docs/coverage.md) |
 | **Integrity** | Every record carries a SHA-256, and the run manifest that lists them is signed with an asymmetric KMS key and hash-chained to the previous run. `grc-evidence verify` detects edited, missing and extra files, invalid signatures, and deleted, reordered or rewritten past runs. Signing happens only when a `signing:` key is configured (the Terraform module enables it by default). Without `grc-evidence verify --key-id`, a writer to the store can re-hash and re-sign history with its own key, so the tamper-evidence claim holds only when verify pins the key; an unpinned `verify` must be asked for with `--allow-unpinned`. Paired with S3 Object Lock in `COMPLIANCE` mode, written evidence can't be changed or deleted at all for the retention period. [What each layer does and doesn't stop](docs/ARCHITECTURE.md#integrity-and-threat-model). |
@@ -112,7 +116,7 @@ pip install --require-hashes -r requirements/requirements-ai.txt
 ```
 
 - One Claude Sonnet 5.5 request per control, about $0.01 each. `--control SC-7 --control AC-2` limits it.
-- Claude gets each record's collector, title, status, summary, collection time, region and finding messages, under aliases (E1, E2, ...). Evidence IDs, finding resources and the raw `data` block stay local. Account IDs, GCP project IDs and ARNs are masked in the text that is sent. Other names in summaries and finding messages, such as a bucket or user name, are sent as they are.
+- Claude gets each record's collector, title, status, summary, collection time, region and finding messages, under aliases (E1, E2, ...). Evidence IDs, finding resources and the raw `data` block stay local. Account IDs and ARNs are masked in the text that is sent. Other names in summaries and finding messages, such as a bucket or user name, are sent as they are.
 - The Markdown labels each cited record with its alias and real evidence ID. A reply with an unknown status, a narrative without a citation, a range of records, or a citation of a record that was not sent for that control is reported as not drafted rather than printed. The check covers which records are cited, not whether they support the claim.
 - The Anthropic API is a commercial service. Don't run this on evidence from a GovCloud, CUI or FedRAMP-authorized environment unless your authorization covers that data flow.
 - The output is a draft for a person to check against the cited evidence, never evidence itself.
@@ -137,8 +141,6 @@ parameters:                          # thresholds; set these to YOUR policy
   sensitive_ports: [22, 3389]
   first_party_account_ids: ["111111111111", "222222222222"]   # your own accounts; default []
   identity_center_admin_account_ids: ["111111111111"]          # Identity Center owner and delegated admin; default []
-gcp:
-  projects: [my-project]             # needs the [gcp] extra and Application Default Credentials
 sinks:
   - {type: local, path: ./evidence}
   - {type: s3, bucket: my-evidence-bucket, prefix: evidence, kms_key_id: arn:aws:kms:us-east-1:111111111111:key/...}   # the key ARN; the module's bucket policy denies aliases
@@ -150,7 +152,7 @@ sinks:
 
 `parameters.first_party_account_ids` lists the AWS accounts your organization owns, as quoted 12-digit strings (anything else is refused when the config is loaded). `aws.iam_privileged_access` doesn't ask a role trust for one of them to carry `sts:ExternalId`, which AWS designed for third-party access. The default is an empty list, which leaves every other-account trust judged as before. The tool trusts the list and doesn't check it against AWS Organizations, so the record and the run manifest both carry it for an assessor to check.
 
-Unknown keys are errors at the top level, in each `accounts` entry, in `collectors`, `parameters` and `signing`, and in the options of an `s3` or `http` sink. Three places aren't checked, so a typo there is silently ignored: extra keys under `gcp`, extra keys inside an HTTP sink's `auth` block, and extra keys on a `local` sink. Secrets are references (`env:`, `secretsmanager:`, `ssm:`). A literal `auth.token`, `auth.client_id` or `auth.client_secret` on any sink is refused when the config is loaded, so `collect`, `collect --dry-run` and the Lambda all stop before anything runs, and the error names the field but never the value. An HTTP sink's `headers` values may also be references, resolved at delivery. A header whose name looks like a credential (contains `auth`, `token`, `secret`, `key`, `password` or `cookie`, case-insensitive) must be a reference too, or the config is refused at load. Other header values are sent as written. In the Lambda, `ssm:` references work only when their ARNs are passed as `ssm_parameter_arns` (and their KMS keys as `ssm_kms_key_arns`) to the Terraform module.
+Unknown keys are errors at the top level, in each `accounts` entry, in `collectors`, `parameters` and `signing`, and in the options of an `s3` or `http` sink. Two places aren't checked, so a typo there is silently ignored: extra keys inside an HTTP sink's `auth` block and extra keys on a `local` sink. Secrets are references (`env:`, `secretsmanager:`, `ssm:`). A literal `auth.token`, `auth.client_id` or `auth.client_secret` on any sink is refused when the config is loaded, so `collect`, `collect --dry-run` and the Lambda all stop before anything runs, and the error names the field but never the value. An HTTP sink's `headers` values may also be references, resolved at delivery. A header whose name looks like a credential (contains `auth`, `token`, `secret`, `key`, `password` or `cookie`, case-insensitive) must be a reference too, or the config is refused at load. Other header values are sent as written. In the Lambda, `ssm:` references work only when their ARNs are passed as `ssm_parameter_arns` (and their KMS keys as `ssm_kms_key_arns`) to the Terraform module.
 
 ### Sinks
 
@@ -261,8 +263,6 @@ The HTTP sink is intentionally vendor-neutral. It POSTs this project's JSON sche
 
 ## Limitations
 
-- GCP collectors run from the CLI only. The Lambda artifact doesn't package the google-cloud libraries, and the handler refuses a config with `gcp.projects`.
-- GCP collectors are unit-tested against fakes shaped like the `google-cloud-storage` / `google-cloud-compute` objects and have not been run against a live project by this repo's CI.
 - `aws.iam_privileged_access` reports four things: administrator-equivalent principals, `iam:PassRole` on all roles (HIGH), risky role trust policies (HIGH when any AWS principal can assume the role and the statement has no Condition, MEDIUM when another account can assume it without an `sts:ExternalId` condition, unless `parameters.first_party_account_ids` lists that account), and every role that trusts an IAM OIDC provider such as GitHub Actions. Each of those roles is listed with its ARN, the provider and the conditions the trust policy puts on the provider's claims (`aud`, `sub` and any other), with their operators and values (`oidc_trusts`), so the record shows what a `sub` was pinned to. A GitHub trust with no `sub` condition, with a `StringLike` `sub` that has a wildcard in the owner, or with any wildcard in a `StringLike` `sub` that does not start with `repo:`, is HIGH; a wildcard in the repository name is MEDIUM. What it still doesn't do:
   - It doesn't subtract explicit Deny statements or evaluate SCPs, resource control policies or permissions boundaries. Conditions are recorded, not evaluated: a `PassRole` grant with a Condition is still HIGH, any Condition at all silences the wildcard-trust finding, and `sts:ExternalId` is checked for presence only.
   - An account in `parameters.first_party_account_ids` is taken to be yours on your word: the list isn't verified against AWS Organizations. A trust for one of those accounts raises no `sts:ExternalId` finding, and the role isn't listed because of it. The record's `first_party_account_ids` shows the list that was applied.
@@ -270,7 +270,6 @@ The HTTP sink is intentionally vendor-neutral. It POSTs this project's JSON sche
   - Trust policies are checked for wildcard and other-account AWS principals and for the GitHub `sub` patterns above, nothing else. The rest of an OIDC trust is recorded, not judged: the branch, environment and workflow parts of `sub`, the `aud` value, a GitHub trust limited by another claim instead of `sub`, and every provider other than GitHub. A `pass` doesn't mean a `sub` is pinned tightly enough; read the value. Service and SAML principals, and web identity providers named by host instead of by ARN (`cognito-identity.amazonaws.com`), are neither judged nor recorded, and it doesn't work out who can reach a trusted principal. A trust statement that uses `NotPrincipal` with no Condition is reported as a wildcard trust.
   - Login-profile actions aren't treated as escalation paths.
 - `aws.network_exposure` judges security-group rules for all protocols (`-1`), TCP and UDP. TCP and UDP are judged separately, and other protocols (ICMP, for example) aren't checked. It parses source ranges with Python's `ipaddress` and collapses them per IP family, so a non-canonical form (`0::/0`) or a range split into halves (`0.0.0.0/1` plus `128.0.0.0/1`) counts as internet-open. A range that covers most of the internet but not all of it isn't flagged.
-- `gcp.firewall_exposure` is still TCP-only: it reports `all` protocols and TCP (`tcp` or protocol `6`) on sensitive ports, and a UDP rule open to the internet isn't a finding. It sees the same internet-wide source forms as the AWS check: `0.0.0.0/0`, `::/0`, non-canonical forms and split ranges within one rule. It doesn't pool ranges across rules, and a range that covers most of the internet but not all of it isn't flagged.
 - The Lambda execution role's trust policy has no `aws:SourceAccount` or `aws:SourceArn` condition (confused-deputy protection). It was left out on purpose: the AWS documentation checked doesn't confirm that Lambda populates either key when it assumes an execution role, and a condition on a key that isn't populated would stop the function from starting.
 - The hash chain can fork if two runs overlap against one store: both link to the same predecessor and `verify` reports it. Keep the Lambda's reserved concurrency at 1 and don't run `collect` in parallel against one store. See [Lambda concurrency](docs/ARCHITECTURE.md#decisions).
 - The chain is read from the first `local` or `s3` sink only; an HTTP-only config has no chain (see [Sinks](#sinks)).
@@ -320,3 +319,7 @@ findings are skipped inline in `deploy/terraform/main.tf` with the reason. See [
 ## License
 
 MIT
+
+## Pull requests to this repo
+
+[pr-risk-gate](https://github.com/DustyStudy/pr-risk-gate) rates each PR's diff and posts the `pr-risk-gate` check. A person merges.

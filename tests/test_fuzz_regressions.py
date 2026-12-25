@@ -172,8 +172,6 @@ def test_collector_names_from_disk_cannot_break_out_of_the_evidence_column():
         {"accounts": [{"regions": "us-east-1"}]},
         {"collectors": ["a"]},
         {"collectors": {"include": 3}},
-        {"gcp": 5},
-        {"gcp": {"projects": 5}},
         {"sinks": 5},
         {"sinks": ["local"]},
         {"parameters": [1]},

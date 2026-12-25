@@ -15,7 +15,7 @@ supply it would let them point an HTTP sink at their own endpoint with
 If any sink fails the handler raises after attempting all sinks, so Lambda's Errors metric
 (and the alarm in the Terraform module) fires rather than a silent gap in evidence. It also
 raises, after delivery, when any evidence record has status ``error`` (a check that could not
-run), and refuses a config with ``gcp.projects``: the artifact ships no google-cloud libraries.
+run).
 """
 
 from __future__ import annotations
@@ -41,11 +41,6 @@ def handler(event: dict[str, Any] | None, context: Any = None) -> dict[str, Any]
         )
     raw = event.get("config") or json.loads(os.environ.get("GRC_CONFIG", "{}"))
     config = Config.from_dict(raw)
-    if config.gcp_projects:
-        raise ConfigError(
-            "GCP collectors are not packaged in the Lambda artifact; run GCP from the CLI or "
-            "remove gcp from the Lambda config"
-        )
     if event.get("collectors"):
         config.include = list(event["collectors"])
     session = aws_session(config.use_fips_endpoint)

@@ -107,8 +107,6 @@ class Context:
     session: Any = None  # boto3.Session for AWS collectors
     params: Parameters = field(default_factory=Parameters)
     now: datetime = field(default_factory=lambda: datetime.now(UTC))
-    gcp_project: str | None = None
-    gcp_clients: Any = None  # object exposing .storage() and .firewalls(); injectable for tests
     use_fips_endpoint: bool = False  # the session's clients call FIPS endpoints
 
     @property
@@ -139,8 +137,7 @@ def resource(rid: str, rtype: str, compliant: bool, **attributes: Any) -> dict[s
     """One examined resource for ``Result.data["resources"]``, the population an auditor
     samples from and tests completeness against.
 
-    ``rtype`` is the CloudFormation type (``AWS::IAM::User``) or, for GCP, the Cloud Asset
-    Inventory type (``storage.googleapis.com/Bucket``). ``attributes`` hold only the
+    ``rtype`` is the CloudFormation type (``AWS::IAM::User``). ``attributes`` hold only the
     settings that were judged, never secrets or resource contents.
     """
     return {"id": rid, "type": rtype, "compliant": compliant, "attributes": attributes}
@@ -250,7 +247,6 @@ def load_all() -> dict[str, type[Collector]]:
 def select(
     include: list[str] | None = None,
     exclude: list[str] | None = None,
-    provider: str | None = None,
 ) -> list[type[Collector]]:
     everything = load_all()
     for name in [*(include or []), *(exclude or [])]:
@@ -259,9 +255,7 @@ def select(
     chosen = [
         c
         for cid, c in everything.items()
-        if (not include or cid in include)
-        and cid not in (exclude or [])
-        and (provider is None or c.provider == provider)
+        if (not include or cid in include) and cid not in (exclude or [])
     ]
     return chosen
 

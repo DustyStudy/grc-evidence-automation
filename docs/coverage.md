@@ -28,13 +28,13 @@ cloud API can supply.
 | CC5.1 | Selects and develops control activities | organizational | - |
 | CC5.2 | General controls over technology | technical (gap) | - |
 | CC5.3 | Deploys controls through policies and procedures | organizational | - |
-| CC6.1 | Logical access security software, infrastructure and architectures | technical | `aws.iam_mfa`, `aws.iam_password_policy`, `aws.iam_access_keys`, `aws.iam_privileged_access`, `aws.identity_center`, `aws.s3_security`, `aws.kms_rotation`, `aws.acm_certificates`, `aws.secrets_rotation`, `aws.encryption_at_rest`, `aws.eks_security`, `gcp.storage_buckets` |
+| CC6.1 | Logical access security software, infrastructure and architectures | technical | `aws.iam_mfa`, `aws.iam_password_policy`, `aws.iam_access_keys`, `aws.iam_privileged_access`, `aws.identity_center`, `aws.s3_security`, `aws.kms_rotation`, `aws.acm_certificates`, `aws.secrets_rotation`, `aws.encryption_at_rest`, `aws.eks_security` |
 | CC6.2 | User registration, authorization and credential issuance | technical | `aws.iam_access_keys`, `aws.identity_center` |
 | CC6.3 | Role-based access, least privilege and access removal | technical | `aws.iam_privileged_access`, `aws.identity_center` |
 | CC6.4 | Physical access restrictions | organizational | - |
 | CC6.5 | Disposal of logical and physical assets | organizational | - |
-| CC6.6 | Protection against threats from outside system boundaries | technical | `aws.iam_mfa`, `aws.network_exposure`, `aws.waf_coverage`, `aws.waf_cloudfront`, `aws.eks_security`, `gcp.firewall_exposure` |
-| CC6.7 | Restricts transmission, movement and removal of information | technical | `aws.s3_security`, `aws.acm_certificates`, `gcp.storage_buckets` |
+| CC6.6 | Protection against threats from outside system boundaries | technical | `aws.iam_mfa`, `aws.network_exposure`, `aws.waf_coverage`, `aws.waf_cloudfront`, `aws.eks_security` |
+| CC6.7 | Restricts transmission, movement and removal of information | technical | `aws.s3_security`, `aws.acm_certificates` |
 | CC6.8 | Prevents and detects unauthorized or malicious software | technical | `aws.vulnerability_scanning` |
 | CC7.1 | Detects new vulnerabilities and configuration changes | technical | `aws.securityhub_controls`, `aws.vulnerability_scanning`, `aws.config_recorder`, `aws.config_rules` |
 | CC7.2 | Monitors system components for anomalies | technical | `aws.cloudtrail`, `aws.threat_detection`, `aws.vpc_flow_logs`, `aws.eks_security` |
@@ -47,7 +47,7 @@ cloud API can supply.
 | A1.1 | Capacity management | technical (gap) | - |
 | A1.2 | Environmental protections, backups and recovery infrastructure | technical | `aws.backups` |
 | A1.3 | Tests recovery plan procedures | technical (gap) | - |
-| C1.1 | Identifies and maintains confidential information | technical | `aws.s3_security`, `aws.encryption_at_rest`, `gcp.storage_buckets` |
+| C1.1 | Identifies and maintains confidential information | technical | `aws.s3_security`, `aws.encryption_at_rest` |
 | C1.2 | Disposes of confidential information | organizational | - |
 
 ## ISO/IEC 27001:2022 Annex A
@@ -56,7 +56,7 @@ cloud API can supply.
 
 | Control | Title | Type | Automated evidence from |
 |---|---|---|---|
-| A.5.15 | Access control | technical | `aws.s3_security`, `gcp.storage_buckets` |
+| A.5.15 | Access control | technical | `aws.s3_security` |
 | A.5.16 | Identity management | technical | `aws.iam_access_keys` |
 | A.5.17 | Authentication information | technical | `aws.iam_mfa`, `aws.iam_password_policy`, `aws.iam_access_keys`, `aws.secrets_rotation` |
 | A.5.18 | Access rights | technical | `aws.iam_privileged_access`, `aws.identity_center` |
@@ -64,7 +64,7 @@ cloud API can supply.
 | A.5.30 | ICT readiness for business continuity | technical | `aws.backups` |
 | A.8.1 | User endpoint devices | technical (gap) | - |
 | A.8.2 | Privileged access rights | technical | `aws.iam_privileged_access`, `aws.identity_center` |
-| A.8.3 | Information access restriction | technical | `aws.s3_security`, `gcp.storage_buckets` |
+| A.8.3 | Information access restriction | technical | `aws.s3_security` |
 | A.8.4 | Access to source code | technical (gap) | - |
 | A.8.5 | Secure authentication | technical | `aws.iam_mfa`, `aws.iam_password_policy` |
 | A.8.6 | Capacity management | technical (gap) | - |
@@ -79,9 +79,9 @@ cloud API can supply.
 | A.8.15 | Logging | technical | `aws.cloudtrail`, `aws.vpc_flow_logs`, `aws.eks_security` |
 | A.8.16 | Monitoring activities | technical | `aws.threat_detection`, `aws.vpc_flow_logs` |
 | A.8.17 | Clock synchronization | technical (gap) | - |
-| A.8.20 | Networks security | technical | `aws.network_exposure`, `aws.waf_coverage`, `aws.waf_cloudfront`, `aws.eks_security`, `gcp.firewall_exposure` |
+| A.8.20 | Networks security | technical | `aws.network_exposure`, `aws.waf_coverage`, `aws.waf_cloudfront`, `aws.eks_security` |
 | A.8.21 | Security of network services | technical (gap) | - |
-| A.8.22 | Segregation of networks | technical | `aws.network_exposure`, `gcp.firewall_exposure` |
+| A.8.22 | Segregation of networks | technical | `aws.network_exposure` |
 | A.8.24 | Use of cryptography | technical | `aws.s3_security`, `aws.kms_rotation`, `aws.acm_certificates`, `aws.encryption_at_rest`, `aws.eks_security` |
 | A.8.32 | Change management | technical (gap) | - |
 
@@ -92,7 +92,7 @@ cloud API can supply.
 | Control | Title | Type | Automated evidence from |
 |---|---|---|---|
 | AC-2 | Account management | technical | `aws.iam_access_keys`, `aws.iam_privileged_access`, `aws.identity_center` |
-| AC-3 | Access enforcement | technical | `aws.s3_security`, `gcp.storage_buckets` |
+| AC-3 | Access enforcement | technical | `aws.s3_security` |
 | AC-6 | Least privilege | technical | `aws.iam_privileged_access`, `aws.identity_center` |
 | AU-2 | Event logging | technical | `aws.cloudtrail`, `aws.eks_security` |
 | AU-9 | Protection of audit information | technical | `aws.cloudtrail` |
@@ -105,12 +105,12 @@ cloud API can supply.
 | IA-5 | Authenticator management | technical | `aws.iam_password_policy`, `aws.iam_access_keys`, `aws.secrets_rotation` |
 | RA-5 | Vulnerability monitoring and scanning | technical | `aws.securityhub_controls`, `aws.vulnerability_scanning` |
 | SC-5 | Denial-of-service protection | technical | `aws.waf_coverage`, `aws.waf_cloudfront` |
-| SC-7 | Boundary protection | technical | `aws.network_exposure`, `aws.waf_coverage`, `aws.waf_cloudfront`, `aws.vpc_flow_logs`, `aws.eks_security`, `gcp.firewall_exposure` |
+| SC-7 | Boundary protection | technical | `aws.network_exposure`, `aws.waf_coverage`, `aws.waf_cloudfront`, `aws.vpc_flow_logs`, `aws.eks_security` |
 | SC-8 | Transmission confidentiality and integrity | technical | `aws.acm_certificates` |
 | SC-12 | Cryptographic key establishment and management | technical | `aws.kms_rotation`, `aws.acm_certificates`, `aws.secrets_rotation` |
 | SC-13 | Cryptographic protection | technical | `aws.kms_rotation` |
 | SC-17 | Public key infrastructure certificates | technical | `aws.acm_certificates` |
-| SC-28 | Protection of information at rest | technical | `aws.s3_security`, `aws.encryption_at_rest`, `aws.eks_security`, `gcp.storage_buckets` |
+| SC-28 | Protection of information at rest | technical | `aws.s3_security`, `aws.encryption_at_rest`, `aws.eks_security` |
 | SI-2 | Flaw remediation | technical | `aws.vulnerability_scanning` |
 | SI-4 | System monitoring | technical | `aws.threat_detection` |
 
@@ -130,14 +130,14 @@ KSIs are outcome statements, not controls. Which ones a provider must meet depen
 | KSI-CNA-DFP | Defining Functionality and Privileges | technical (gap) | - |
 | KSI-CNA-EIS | Enforcing Intended State | technical (gap) | - |
 | KSI-CNA-IBP | Implementing Best Practices | technical (gap) | - |
-| KSI-CNA-MAT | Minimizing Attack Surface | technical | `aws.network_exposure`, `aws.waf_coverage`, `aws.waf_cloudfront`, `aws.eks_security`, `gcp.firewall_exposure` |
+| KSI-CNA-MAT | Minimizing Attack Surface | technical | `aws.network_exposure`, `aws.waf_coverage`, `aws.waf_cloudfront`, `aws.eks_security` |
 | KSI-CNA-OFA | Optimizing for Availability | technical (gap) | - |
-| KSI-CNA-RNT | Restricting Network Traffic | technical | `aws.network_exposure`, `aws.waf_coverage`, `aws.waf_cloudfront`, `aws.vpc_flow_logs`, `aws.eks_security`, `gcp.firewall_exposure` |
+| KSI-CNA-RNT | Restricting Network Traffic | technical | `aws.network_exposure`, `aws.waf_coverage`, `aws.waf_cloudfront`, `aws.vpc_flow_logs`, `aws.eks_security` |
 | KSI-CNA-RVP | Reviewing Protections | technical | `aws.waf_coverage`, `aws.waf_cloudfront` |
-| KSI-CNA-ULN | Using Logical Networking | technical | `aws.network_exposure`, `aws.vpc_flow_logs`, `gcp.firewall_exposure` |
+| KSI-CNA-ULN | Using Logical Networking | technical | `aws.network_exposure`, `aws.vpc_flow_logs` |
 | KSI-IAM-AAM | Automating Account Management | technical | `aws.iam_access_keys`, `aws.iam_privileged_access`, `aws.identity_center` |
 | KSI-IAM-APM | Adopting Passwordless Methods | technical | `aws.iam_mfa`, `aws.iam_password_policy`, `aws.iam_access_keys` |
-| KSI-IAM-ELP | Ensuring Least Privilege | technical | `aws.iam_privileged_access`, `aws.identity_center`, `aws.s3_security`, `gcp.storage_buckets` |
+| KSI-IAM-ELP | Ensuring Least Privilege | technical | `aws.iam_privileged_access`, `aws.identity_center`, `aws.s3_security` |
 | KSI-IAM-JIT | Authorizing Just-in-Time | technical | `aws.iam_privileged_access`, `aws.identity_center` |
 | KSI-IAM-SNU | Securing Non-User Authentication | technical | `aws.iam_access_keys`, `aws.secrets_rotation` |
 | KSI-IAM-SUS | Responding to Suspicious Activity | technical (gap) | - |
@@ -165,7 +165,7 @@ KSIs are outcome statements, not controls. Which ones a provider must meet depen
 | KSI-SVC-EIS | Evaluating and Improving Security | organizational | - |
 | KSI-SVC-PRR | Preventing Residual Risk | organizational | - |
 | KSI-SVC-RUD | Removing Unwanted Data | organizational | - |
-| KSI-SVC-SIN | Securing Information | technical | `aws.s3_security`, `aws.kms_rotation`, `aws.acm_certificates`, `aws.encryption_at_rest`, `aws.eks_security`, `gcp.storage_buckets` |
+| KSI-SVC-SIN | Securing Information | technical | `aws.s3_security`, `aws.kms_rotation`, `aws.acm_certificates`, `aws.encryption_at_rest`, `aws.eks_security` |
 | KSI-SVC-VCM | Validating Communications | technical (gap) | - |
 | KSI-SVC-VRI | Validating Resource Integrity | technical (gap) | - |
 

@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from types import SimpleNamespace as NS
-
 import pytest
 
 from grcevidence import catalog
@@ -14,7 +12,6 @@ from grcevidence.collectors.base import (
     register,
     select,
 )
-from grcevidence.collectors.gcp.gcp import GcpFirewallExposure, GcsBuckets
 from grcevidence.models import Evidence, Finding, RunManifest, Severity, Status
 
 # ------------------------------------------------------------------------ models
@@ -139,11 +136,7 @@ def test_committed_coverage_doc_is_current():
 
 def test_registry_lists_all_collectors_and_select_filters():
     ids = set(load_all())
-    assert len(ids) >= 15 and {"aws.iam_mfa", "gcp.storage_buckets"} <= ids
-    assert {c.id for c in select(provider="gcp")} == {
-        "gcp.storage_buckets",
-        "gcp.firewall_exposure",
-    }
+    assert len(ids) >= 15 and {"aws.iam_mfa", "aws.cloudtrail"} <= ids
     assert [c.id for c in select(include=["aws.cloudtrail"])] == ["aws.cloudtrail"]
     assert "aws.cloudtrail" not in {c.id for c in select(exclude=["aws.cloudtrail"])}
     with pytest.raises(ValueError, match="unknown collector"):
@@ -192,142 +185,6 @@ def test_result_status_override_respected():
             return Result("just info", status=Status.INFO)
 
     assert Info().execute(Context("1", "us-east-1")).status == Status.INFO
-
-
-# --------------------------------------------------------------------------- GCP
-
-
-class FakeStorage:
-    def __init__(self, buckets):
-        self._b = buckets
-
-    def list_buckets(self):
-        return iter(self._b)
-
-
-class FakeFirewalls:
-    def __init__(self, rules):
-        self._r = rules
-
-    def list(self, project):
-        assert project == "proj-1"
-        return iter(self._r)
-
-
-class FakeClients:
-    def __init__(self, buckets=(), rules=()):
-        self._s, self._f = FakeStorage(list(buckets)), FakeFirewalls(list(rules))
-
-    def storage(self):
-        return self._s
-
-    def firewalls(self):
-        return self._f
-
-
-def _bucket(name, ubla, pap):
-    return NS(
-        name=name,
-        iam_configuration=NS(
-            uniform_bucket_level_access_enabled=ubla, public_access_prevention=pap
-        ),
-    )
-
-
-def _ctx(clients):
-    return Context(
-        "proj-1", "global", None, Parameters(), gcp_project="proj-1", gcp_clients=clients
-    )
-
-
-def test_gcs_buckets_findings():
-    clients = FakeClients(
-        [
-            _bucket("good", True, "enforced"),
-            _bucket("legacy", False, "inherited"),
-            _bucket("noub", True, None),
-        ]
-    )
-    ev = GcsBuckets().execute(_ctx(clients))
-    assert ev.status == Status.FAIL and ev.provider == "gcp" and ev.region == "global"
-    flagged = sorted({f.resource for f in ev.findings})
-    assert flagged == ["legacy", "noub"] and ev.data["buckets_examined"] == 3
-    assert ev.controls["soc2"] == ["CC6.1", "CC6.7", "C1.1"]
-    assert {r["id"]: r["compliant"] for r in ev.data["resources"]} == {
-        "good": True,
-        "legacy": False,
-        "noub": False,
-    }
-    assert {r["type"] for r in ev.data["resources"]} == {"storage.googleapis.com/Bucket"}
-    assert ev.data["resources"][1]["attributes"] == {
-        "uniform_bucket_level_access": False,
-        "public_access_prevention_enforced": False,
-    }
-
-
-def test_gcs_all_good_passes():
-    assert (
-        GcsBuckets().execute(_ctx(FakeClients([_bucket("g", True, "enforced")]))).status
-        == Status.PASS
-    )
-
-
-def _rule(name, ranges, allowed, direction="INGRESS", disabled=False):
-    return NS(
-        name=name, source_ranges=ranges, allowed=allowed, direction=direction, disabled=disabled
-    )
-
-
-def test_gcp_firewall_findings():
-    rules = [
-        _rule("ssh-open", ["0.0.0.0/0"], [NS(I_p_protocol="tcp", ports=["22"])]),
-        _rule("range-open", ["0.0.0.0/0"], [NS(I_p_protocol="tcp", ports=["3000-4000"])]),
-        _rule("all-open", ["0.0.0.0/0"], [NS(I_p_protocol="all", ports=[])]),
-        _rule("tcp-any-port", ["0.0.0.0/0"], [NS(ip_protocol="tcp", ports=[])]),
-        _rule("web", ["0.0.0.0/0"], [NS(I_p_protocol="tcp", ports=["443"])]),
-        _rule("internal", ["10.0.0.0/8"], [NS(I_p_protocol="tcp", ports=["22"])]),
-        _rule("egress", ["0.0.0.0/0"], [NS(I_p_protocol="tcp", ports=["22"])], direction="EGRESS"),
-        _rule("disabled", ["0.0.0.0/0"], [NS(I_p_protocol="tcp", ports=["22"])], disabled=True),
-    ]
-    ev = GcpFirewallExposure().execute(_ctx(FakeClients(rules=rules)))
-    assert sorted({f.resource for f in ev.findings}) == [
-        "all-open",
-        "range-open",
-        "ssh-open",
-        "tcp-any-port",
-    ]
-    assert ev.status == Status.FAIL
-    pop = {r["id"]: r["compliant"] for r in ev.data["resources"]}
-    assert [n for n, ok in pop.items() if not ok] == [
-        "ssh-open",
-        "range-open",
-        "all-open",
-        "tcp-any-port",
-    ]
-    assert len(pop) == len(rules)
-    assert {r["type"] for r in ev.data["resources"]} == {"compute.googleapis.com/Firewall"}
-    by_id = {r["id"]: r["attributes"] for r in ev.data["resources"]}
-    assert by_id["all-open"] == {
-        "open_to_internet": True,
-        "all_protocols": True,
-        "sensitive_tcp_open": False,
-    }
-    assert by_id["disabled"]["open_to_internet"] is False
-
-
-def test_gcp_firewall_listing_is_capped():
-    rules = [_rule(f"r{i}", ["10.0.0.0/8"], []) for i in range(3)]
-    ctx = _ctx(FakeClients(rules=rules))
-    ctx.params = Parameters(max_items_per_check=2)
-    ev = GcpFirewallExposure().execute(ctx)
-    assert ev.data["firewall_rules"] == 2 and ev.data["truncated"] is True
-    assert ev.status == Status.ERROR
-
-
-def test_gcp_without_library_or_credentials_is_error_not_pass():
-    # No injected clients and google libs absent/unauthenticated: must surface as ERROR.
-    ev = GcsBuckets().execute(Context("proj-1", "global", None, Parameters(), gcp_project="proj-1"))
-    assert ev.status == Status.ERROR
 
 
 def test_committed_collector_reference_is_current():
