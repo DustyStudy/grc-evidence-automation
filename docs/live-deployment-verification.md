@@ -546,7 +546,7 @@ variables, and the GCP refusal in the Lambda. Run 1 exercised none of those.
   (default VPC only, no other resources) of a real AWS Organization.
 - **Deployed exactly `deploy/terraform`** via a throwaway root module (not
   committed — it's just `module "grc_evidence" { source = "./deploy/terraform" ... }`
-  per the root README's example), same-account self-scan (no cross-account
+  per the example now in `deploy/terraform/README.md`), same-account self-scan (no cross-account
   role assumption exercised in this pass).
 
 ### What was deployed and proven
