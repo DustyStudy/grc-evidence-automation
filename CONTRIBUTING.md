@@ -34,7 +34,23 @@ grc-evidence coverage --format markdown > docs/coverage.md
 grc-evidence collectors --format markdown > docs/collectors.md
 ```
 
+To run the same checks CI's required jobs run: `bash scripts/check.sh` (all parts), or one
+part with `bash scripts/check.sh python|crosswalk|terraform`. It is quiet on success and
+prints only what failed. Install the dev lock first
+(`pip install --require-hashes -r requirements/requirements-dev.txt`, then
+`pip install --no-build-isolation --no-deps -e .`); the lock is resolved for Linux, so on
+Windows add `--no-deps` if it refuses. The terraform part needs Terraform 1.14 and registry
+access. The full run takes about 3 minutes on Linux. In Claude Code cloud sessions a Stop hook
+(`.claude/hooks/on-stop.sh`) runs it before Claude finishes and sends failures back, up to 3
+tries. The Windows/macOS matrix, package build, lock check, fuzzing and security scans stay
+CI-only. Review rules for Claude Code Review are in [REVIEW.md](REVIEW.md).
+
 CI runs the tests on Linux on Python 3.11 to 3.13, and on Windows and macOS on Python 3.11 and 3.12, with a 90% coverage floor, and builds the package. Add a line to `CHANGELOG.md` under "Unreleased" for user-visible changes.
+
+CI also runs `security-scan.yml`: Gitleaks over the full history, Checkov
+against the Terraform (blocking), and Trivy for vulnerable dependencies
+and misconfigurations (reported to the Security tab). Accepted Checkov
+findings are skipped inline in `deploy/terraform/main.tf` with the reason.
 
 ## Pinned CI dependencies
 
