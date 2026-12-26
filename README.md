@@ -12,9 +12,42 @@ Read-only Python collectors gather configuration evidence from AWS, tag each rec
 
 [Collect evidence](#quick-start) · [Verify an evidence set](#integrity-signing-chain-and-verify) · [Auditor permissions](#auditor-access)
 
-A 46-second walkthrough (narrated, with captions):
+A 110-second film (narrated):
 
-https://github.com/user-attachments/assets/91a6b81a-0990-44f8-a1b9-3ed8fb5b0ffe
+https://github.com/user-attachments/assets/2b281391-9e54-4706-8373-fe4565d72041
+
+<details>
+<summary>Transcript</summary>
+
+This is a screenshot. It proves one moment. But an audit covers a whole period. What about the day a port was left open,
+and nobody took a picture?
+
+This is GRC Evidence Automation. On a schedule, read-only checks collect evidence from your AWS accounts.
+
+Follow one record. A security group has port 22 open to the internet. That's a fail. The same record is matched to SOC
+2, ISO 27001, NIST 800-53 and FedRAMP 20x, all at once. And if a check can't run, it becomes an error. Never a silent
+pass.
+
+Every record is hashed. Every run is linked to the one before it, and signed with your KMS key. Day after day, one
+unbroken line.
+
+Now, someone edits a record. Fail becomes pass. Verify catches it. Rewrite the hashes to match? The signature no longer
+fits. Take out the whole day? The next run still points to it.
+
+With Object Lock on, stored evidence can't be erased before its time is up. It works across many accounts, and it's
+tested live, in commercial AWS and in GovCloud.
+
+It can't prove your policies, your training, or your board's oversight. And the auditor still makes the call.
+
+Free, and open source. Evidence. Not screenshots.
+
+The film shows v0.5.0. The screenshot and the year view are illustrations, the denied check is a simulation, and the
+record is the repository's sample evidence. The tamper messages are shortened from real `verify` output on scratch
+copies of sample evidence. Signing needs a KMS key, which the Terraform module creates by default. Object Lock is
+optional: the module makes you choose a retention in days, and 0 turns it off. A mapped control is relevant evidence,
+not proof that the control is met.
+
+</details>
 
 **Verified live:** at revision `2e89830`, the Terraform stack ran for three days in a real AWS account with Object Lock (`COMPLIANCE`) and a second account read through `reader_role`. Two unattended scheduled runs and three manual ones were signed, hash-chained and error-free, and a pinned `verify` passed on all five. Real calls made as the collector role that it must not make were denied, and so were deleting locked versions or shortening their retention. A newest run hidden by a delete marker failed `verify`. The test also found that the missed-run alarm never fired after runs stopped; [PR 68](https://github.com/DustyStudy/grc-evidence-automation/pull/68) fixes it, and the fixed alarm fired and cleared live. Earlier runs (September 2026, `20131a7` and `df02dc4`) covered signing and tampering on copies and found three bugs, all fixed.
 
