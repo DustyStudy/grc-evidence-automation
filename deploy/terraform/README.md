@@ -37,7 +37,7 @@ module "reader_prod" {                               # applied in each member ac
 }
 ```
 
-Invoke once with `{"dry_run": true}` to check that the collectors can read their resources. A dry run builds no sinks, so it does not test `s3:PutObject`, the chain read, or secret lookups, and it logs counts only, not which collector failed. Before the first schedule, run a real invocation against a test prefix and check the delivered objects. The IAM policy is exactly the read-only action list the collectors use; `grc-evidence permissions` prints it and a test fails if the Terraform drifts from it. Live deployments of this module, and what they found, are in [live-deployment-verification.md](../../docs/live-deployment-verification.md).
+Invoke once with `{"dry_run": true}` to check that the collectors can read their resources. A dry run builds no sinks, so it does not test `s3:PutObject`, the chain read, or secret lookups, and it logs counts only, not which collector failed. Before the first schedule, run a real invocation against a test prefix and check the delivered objects. The IAM policy is exactly the read-only action list the collectors use; `grc-evidence permissions` prints it and a test fails if the Terraform drifts from it. Live deployments of this module are recorded in [live-deployment-verification.md](../../docs/live-deployment-verification.md).
 
 ## Inputs
 

@@ -37,7 +37,7 @@ sha256         over everything above (canonical JSON), excluding sha256 and sign
 signature      {key_id, algorithm: ECDSA_SHA_256, value: base64}, or null when unsigned
 ```
 
-`parameters`, `collectors`, `tool_version` and `config_sha256` tie a result to the bar it was judged against: a `pass` under `max_access_key_age_days: 365` is not the same claim as a `pass` under `90`, and the manifest now says which one it was. Two runs with the same `config_sha256` ran the same configuration. Secrets belong in `auth` as references; an HTTP sink's `headers` are literal strings, so a credential put there is hashed into `config_sha256` (not stored, but guessable if it is short).
+`parameters`, `collectors`, `tool_version` and `config_sha256` tie a result to the bar it was judged against: a `pass` under `max_access_key_age_days: 365` is not the same claim as a `pass` under `90`, and the manifest says which one it was. Two runs with the same `config_sha256` ran the same configuration. Secrets belong in `auth` as references; an HTTP sink's `headers` are literal strings, so a credential put there is hashed into `config_sha256` (not stored, but guessable if it is short).
 
 Manifests written before 2.0 (schema `1.0`) are still read and verified. `verify` marks them legacy (no signature, no chain fields) and does not fail them. Their hash is computed over the 1.0 field set, so stored 1.0 manifests verify byte for byte. A 2.0 run may name a 1.0 run as its predecessor, so upgrading continues the existing history instead of starting a new one.
 

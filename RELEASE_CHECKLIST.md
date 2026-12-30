@@ -1,7 +1,7 @@
 # Release checklist: v0.5.0
 
 Release branch: `release/v0.5.0`, cut from `main` at `12fd613`.
-Scope: everything since v0.4.0 (`f0cd33a`): the GovCloud fixes and live run 7 (#78), GitHub Actions bumps (#77) and the fixes from this release's review.
+Scope: everything since v0.4.0 (`f0cd33a`): GovCloud behavior and live run 7 (#78), GitHub Actions bumps (#77) and changes from this release's review.
 Supported environments (README, CONTRIBUTING, CI): Python 3.11 to 3.13 on Linux; 3.11 and 3.12 on Windows and macOS; Terraform AWS provider 6.x; Lambda (Python 3.12) built by `scripts/build_lambda.py`.
 
 Status values: PASS, FAIL, OPEN (not yet run), BLOCKED (needs the owner), N/A.
@@ -17,8 +17,8 @@ Status values: PASS, FAIL, OPEN (not yet run), BLOCKED (needs the owner), N/A.
 | R7 | Terraform | `terraform fmt -check -recursive` and `validate` for deploy/terraform, deploy/terraform/reader_role and examples/oidc-drift/terraform | PASS | fmt -check 0; validate "Success!" for all three at `bbc4ab5` |
 | R8 | CI on the release commit | Every ci.yml job green | PASS | CI green on `90506fc` (PR #79 head, 25/25 checks) and on `8f8fea8` (the merge commit, tagged `v0.5.0`), run 47880882929 |
 | R9 | Security scans on the release commit | CodeQL, Security Scan, Scorecard green; dependency review green on the PR; 0 open code-scanning, Dependabot and secret-scanning alerts | PASS | CodeQL, Security Scan, Dependency Review green on `90506fc`; CodeQL, Security Scan, Scorecard green on `8f8fea8`. 0 open code-scanning, Dependabot and secret-scanning alerts on 2026-12-07 |
-| R10 | Independent review of the v0.4.0..RC diff | Every confirmed finding fixed with a regression test, or recorded below as accepted risk | PASS | F1-F10 below, all fixed with regression tests |
-| R11 | GovCloud live | CLI and Lambda stack run in `aws-us-gov` with FIPS | PASS (at `0b749fd`; release `8f8fea8` in run 8) | docs/live-deployment-verification.md runs 7 and 8. Run 8 (2026-12-08) ran the released v0.5.0 wheel and Lambda zip and exercised these fixes in GovCloud: F3 in member and management accounts (not a delegated administrator); F4 with the field stripped from a real response; F1/F5 with no region (0 requests from the tool); F10's GovCloud routing. F2, F6, F7 and commercial-partition F10 are unit-tested only |
+| R10 | Independent review of the v0.4.0..RC diff | Every confirmed finding resolved, or recorded below as accepted risk | PASS | F1-F10, all resolved; see [Reviewed behavior](#reviewed-behavior) |
+| R11 | GovCloud live | CLI and Lambda stack run in `aws-us-gov` with FIPS | PASS (at `0b749fd`; release `8f8fea8` in run 8) | docs/live-deployment-verification.md runs 7 and 8. Run 8 (2026-12-08) ran the released v0.5.0 wheel and Lambda zip and exercised the reviewed behavior in GovCloud: F3 in member and management accounts (not a delegated administrator); F4 with the field stripped from a real response; F1/F5 with no region (0 requests from the tool); F10's GovCloud routing. F2, F6, F7 and commercial-partition F10 are unit-tested only |
 | R12 | Version and changelog | `pyproject.toml` and `grcevidence.__version__` say 0.5.0; CHANGELOG has a dated `[0.5.0]` section | PASS | pyproject 0.5.0, `__version__` 0.5.0, CHANGELOG `[0.5.0] - 2026-12-07` with compare links |
 | R13 | README | Documents the region default, GovCloud behaviour, `identity_center_admin_account_ids`, current test results | PASS | GovCloud paragraph under FIPS endpoints, parameters example, Development results |
 | R14 | Release gates | `release` environment requires reviewer DustyStudy, admins cannot bypass; tag rulesets active | PASS | gh api 2026-12-07: reviewer DustyStudy, can_admins_bypass false; `Protect release tags`, `Restrict release tag creation`, `protect-default-branch` active |
@@ -26,34 +26,32 @@ Status values: PASS, FAIL, OPEN (not yet run), BLOCKED (needs the owner), N/A.
 | R16 | Publish | Tag `v0.5.0` pushed, release workflow approved and green, attestations verify | PASS | Tag `v0.5.0` -> `8f8fea8` (on main), pushed by the owner; release run 47880965684 green, published 2026-12-07T17:40:24Z, immutable. `gh attestation verify --source-ref refs/tags/v0.5.0 --signer-workflow .../release.yml` passes for the Lambda zip, wheel, sdist and SBOM; certificates name `8f8fea8` and `release.yml@refs/tags/v0.5.0` |
 | R17 | AWS cleanup | Run 7 stack destroyed | PASS | 2026-12-09, after the newest retain-until date (14:30:06Z): both buckets emptied (895 versions and delete markers), the two `prevent_destroy` keys removed from state, 32 resources destroyed from a saved plan; state empty, and the bucket, Lambda and `GrcEvidenceReader` role are gone. Both keys `PendingDeletion`, deleted 2026-12-16 (7-day window) |
 
-## Findings
+## Reviewed behavior
 
-Reviews: Opus reviewer on PR 78 (before merge), Codex (gpt-6.2-astra) release review on v0.4.0..12fd613, Opus confirmation pass on 0b740a8..1d9d2ef (the Codex confirmation pass stopped at the plan's usage limit before a verdict). Every fix has a regression test in `tests/test_govcloud_live.py`; the new tests fail on the code before the fix (18 of 21 failed with `git stash -- src` at the F4-F10 fixes).
+Reviews: Opus reviewer on PR 78 (before merge), Codex (gpt-6.2-astra) release review on v0.4.0..12fd613, Opus confirmation pass on 0b740a8..1d9d2ef. The Codex confirmation pass ended without a verdict. The tests are in `tests/test_govcloud_live.py`. F8 and F9 concerned a test fixture and wording, so they have no row.
 
-| ID | Source | Severity | Summary | Status | Evidence |
-|---|---|---|---|---|---|
-| F1 | Opus (PR 78) | Medium | With no region at all, the run fell back to `us-east-1` | Fixed `af45959`, `1d9d2ef` | `test_no_region_anywhere_is_an_error_not_us_east_1`, `test_no_region_makes_no_sts_call` |
-| F2 | Opus (PR 78) | Low | An unreadable organization trail made the whole CloudTrail record an error | Fixed `af45959` | `test_cloudtrail_unreadable_org_trail_is_a_finding_not_a_pass` |
-| F3 | Opus (PR 78), Codex | High | A delegated administrator denied `sso:ListPermissionSets` reported `not_applicable` | Fixed `1d9d2ef`: `not_applicable` only outside the new `identity_center_admin_account_ids` | `test_identity_center_denials_that_could_hide_evidence_are_errors` (4 cases) |
-| F4 | Codex | High | GovCloud root passed when `AccountAccessKeysPresent` was missing | Fixed `1d9d2ef` | `test_govcloud_root_without_a_readable_key_count_is_an_error` (2 cases) |
-| F5 | Codex | Medium | STS ran before region resolution and could go to a global host | Fixed `1d9d2ef`, `bbc4ab5` | `test_sts_goes_to_the_first_configured_region`, `test_sts_region_stays_in_the_collection_partition` |
-| F6 | Codex | Medium | Throttling on another account's trail set logging off and added a HIGH "stopped" finding | Fixed `1d9d2ef` | `test_cloudtrail_throttled_org_trail_is_an_error`, `..._is_a_finding_not_a_pass` |
-| F7 | Codex | Medium | A skipped instance plus an empty one reported "no permission sets" and dropped the denial | Fixed `1d9d2ef` | skipped owners kept in `administered_from`; summary qualified |
-| F8 | Codex | Low | Test fixture held real account IDs | Fixed `1d9d2ef` | synthetic IDs |
-| F9 | Codex | Low | Run 7 doc said every collector reached its FIPS endpoint | Fixed `1d9d2ef` | wording |
-| F10 | Opus (confirmation) | Low | STS in the first collection region broke commercial runs whose first region has no STS FIPS host | Fixed `bbc4ab5`: STS in the session region when it shares the partition | `test_sts_region_stays_in_the_collection_partition` (3 cases) |
+| ID | Behavior | Evidence |
+|---|---|---|
+| F1 | With no region at all, the account gets an error record and no STS call is made | `test_no_region_anywhere_is_an_error_not_us_east_1`, `test_no_region_makes_no_sts_call` |
+| F2 | An unreadable organization trail is a finding, not a pass and not an error on the whole CloudTrail record | `test_cloudtrail_unreadable_org_trail_is_a_finding_not_a_pass` |
+| F3 | A denied `sso:ListPermissionSets` is `not_applicable` only outside `identity_center_admin_account_ids`; otherwise it is an `error` | `test_identity_center_denials_that_could_hide_evidence_are_errors` (4 cases) |
+| F4 | A GovCloud root user whose `AccountAccessKeysPresent` is missing is an `error` | `test_govcloud_root_without_a_readable_key_count_is_an_error` (2 cases) |
+| F5 | STS goes to a regional host in the collection partition, never a global one | `test_sts_goes_to_the_first_configured_region`, `test_sts_region_stays_in_the_collection_partition` |
+| F6 | Throttling on another account's trail is an `error`, not a "stopped" finding | `test_cloudtrail_throttled_org_trail_is_an_error`, `..._is_a_finding_not_a_pass` |
+| F7 | A skipped Identity Center instance next to an empty one keeps the denial | skipped owners kept in `administered_from`; summary qualified |
+| F10 | STS uses the session region when it shares the partition, because some commercial regions have no STS FIPS host | `test_sts_region_stays_in_the_collection_partition` (3 cases) |
 
 ### Residual risks for the owner
 
 - **Identity Center in a member account is an `error` until `identity_center_admin_account_ids` is set.** That is deliberate: without the list the tool can't tell a member from a misconfigured delegated administrator.
-- **Some review fixes were not run live.** Run 7 ran `0b749fd`. Run 8 ran the release and exercised F1, F3, F4, F5 and F10 in GovCloud, with these limits: F3 not in a delegated administrator, F4 by an injected missing field, F1/F5 with no AWS request. F2, F6, F7 and F10 in the commercial partition are covered by unit tests only.
+- **Some reviewed behavior was not run live.** Run 7 ran `0b749fd`. Run 8 ran the release and exercised F1, F3, F4, F5 and F10 in GovCloud, with these limits: F3 not in a delegated administrator, F4 by an injected missing field, F1/F5 with no AWS request. F2, F6, F7 and F10 in the commercial partition are covered by unit tests only.
 
 ## Decisions
 
 - Version 0.5.0, not 0.4.1: the default region changes, `aws.iam_mfa` evidence in GovCloud changes shape, and there is a new parameter (minor releases below 1.0 may change behaviour and the evidence schema).
-- Codex's F3 fix (error unless declared) was taken over the PR 78 reviewer's suggestion (a LOW finding on `not_applicable`), because a `not_applicable` record must not hide missing evidence.
+- A denied Identity Center read is an `error` unless the account is declared a non-administrator, rather than a LOW finding on `not_applicable`, because a `not_applicable` record must not hide missing evidence.
 
 ## Mocked or not run live
 
-- F1-F10 are covered by unit tests with stub clients. Run 8 exercised F3, F4 (injected field) and F10 against AWS GovCloud, and F1/F5 with the released runner and no region (no request sent); F2, F6, F7, the F3 delegated-administrator case and commercial-partition F10 were not run against AWS.
+- The behavior above is covered by unit tests with stub clients. Run 8 exercised F3, F4 (injected field) and F10 against AWS GovCloud, and F1/F5 with the released runner and no region (no request sent); F2, F6, F7, the F3 delegated-administrator case and commercial-partition F10 were not run against AWS.
 - Symlink and file-mode tests skip on Windows and run on Linux/macOS CI.
