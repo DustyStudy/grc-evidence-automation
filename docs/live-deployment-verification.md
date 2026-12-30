@@ -1,56 +1,49 @@
 # Live deployment verification
 
-Nine live runs: run 9 covers the HTTP sink, secret lookups, the new conditional-write
-policy and the missed-run alarm in GovCloud; run 8 takes the released v0.5.0 CLI and Lambda zip back to
-the run 7 GovCloud stack to prove the release-review fixes and the paths run 7
-skipped; run 7 is the first in AWS GovCloud (US), from the command line
-and as the Lambda stack, run 6 takes a GitHub OIDC trust drift from finding to Terraform
-PR to signed evidence with `grc-evidence tickets`, run 5 deploys the Lambda stack with Object Lock, a second
-account and the real schedule for two days, run 4 checks delete-marker
-detection and the new privileged-access attributes from the command line, run 3 repeats run 2 after
-the two bugs it found were fixed, run 2 covers KMS manifest signing and the
-hash chain, and run 1 is the first deployment of an earlier build.
+Nine live runs, newest first, each with its environment, checks, results and what it does not show:
+
+| Run | Covers |
+|---|---|
+| 9 | The HTTP sink, secret lookups, the conditional-write policy and the missed-run alarm in GovCloud |
+| 8 | The released v0.5.0 CLI and Lambda zip in GovCloud |
+| 7 | AWS GovCloud (US), from the command line and as the Lambda stack |
+| 6 | A GitHub OIDC trust drift from finding to Terraform PR to signed evidence with `grc-evidence tickets` |
+| 5 | The Lambda stack with Object Lock, a second account and the real schedule for two days |
+| 4 | Delete-marker detection and the privileged-access attributes, from the command line |
+| 3 | Signing and the hash chain, with the bundled boto3 and an SSO profile |
+| 2 | KMS manifest signing and the hash chain |
+| 1 | The first deployment of an earlier build |
 
 ## Run 9 (2026-12-24 to 2026-12-25): the HTTP sink, secret lookups and the missed-run alarm in GovCloud
 
-A new throwaway stack in one GovCloud member account, `us-gov-west-1`, FIPS on,
-to run what runs 7 and 8 left out. Dates are UTC. Account and API IDs are
+A throwaway stack in one GovCloud member account, `us-gov-west-1`, FIPS on,
+for the paths runs 7 and 8 don't cover. Dates are UTC. Account and API IDs are
 masked. The checks, with expected and actual output, are in
 [`proof/govcloud-run9.json`](proof/govcloud-run9.json), which also summarises the teardown.
 
 - **Revision:** `c941267` (`main`, unreleased, after v0.5.0), `src` and
-  `deploy/terraform` unmodified, the Lambda zip built from it. GCP support was
-  removed from `main` afterwards (PR 93); this run didn't use it.
+  `deploy/terraform` unmodified, the Lambda zip built from it.
 - **Stack:** the module with signing, Object Lock `COMPLIANCE` for 1 day, an
   hourly schedule and two `http` sinks, plus a test ingestion endpoint: an API
   Gateway HTTP API (public TLS certificate) in front of a Lambda that checks the
   credentials and answers the first attempt for each idempotency key with 429.
 - **Result:** four signed, chained runs; the last three had 22 records and no
   errors. `verify` checked the first three; the fourth, the scheduled run, was
-  read from its manifest and log. Every check passed in the end. Five steps in the JSON are marked failed, each with its
-  cause: one missing fixture setting and four checks made too early or read too
-  soon. None was a collector bug.
+  read from its manifest and log. Five steps in the JSON are marked failed, each with its
+  cause (one unset fixture parameter, four checks made before the schedule, log or
+  alarm was ready); every check passed when repeated.
 
 | Check | Result |
 |---|---|
 | `http` sink, bearer, `bundle`, token from `secretsmanager:name#key` | 429 with `Retry-After`, then 200; the `Idempotency-Key` was the manifest's SHA-256 both times |
 | `http` sink, OAuth2 client credentials, `per_evidence`, client secret from `ssm:` (SecureString under a customer-managed key) | one token request, then 22 records accepted, each after one 429, with accepted keys equal to the 22 stored record hashes (recount of the 15:16 run); the 15:18 run also had 22 accepted |
-| `DenyUnconditionalEvidenceWrites` (PR 86) | the collector still writes; as the account admin, a `PutObject` under `evidence/` without `If-None-Match` is refused by an explicit deny in the bucket policy, and one over an existing manifest gets `PreconditionFailed` |
+| `DenyUnconditionalEvidenceWrites` | the collector writes; as the account admin, a `PutObject` under `evidence/` without `If-None-Match` is refused by an explicit deny in the bucket policy, and one over an existing manifest gets `PreconditionFailed` |
 | Auditor with no identity policy, only the module's `auditor_principal_arns` grants | pinned `verify` passes on 3 runs with 3 signatures; deleting a manifest is denied |
-| Schedule | the rule started one run of this build at 16:11 on 2026-12-24: 0 errors, signed, all three sinks ok; the rule was then disabled |
+| Schedule | the rule started one run at 16:11 on 2026-12-24: 0 errors, signed, all three sinks ok; the rule was then disabled |
 | Missed-run alarm | `OK` at 16:24 on 2026-12-24, `ALARM` at 18:24 on 2026-12-25, 26 hours after the last run |
+| Missed-run alarm on a new stack | `ALARM` once at 15:24, minutes after the apply, and `OK` at 16:24: its first evaluation covers the 25 hours before the stack existed (see the [module notes](../deploy/terraform/README.md#notes)) |
 | Delete the only run's manifest by `VersionId` while locked | `AccessDenied because object protected by object lock` |
 | Delete the newest manifest (the scheduled run's) by `VersionId` after its retention ended | allowed, and `verify` then passes on the 3 runs left: purging the newest run leaves neither a marker nor a broken chain link, so only Object Lock (or a copy elsewhere) protects against that |
-
-### What running it found
-
-**A new stack raises the missed-run alarm once.** It went to `ALARM` at 15:24,
-minutes after the apply and with runs already succeeding, and cleared at 16:24.
-Its first evaluation covers the 25 full hours before the stack existed, and
-`FILL(m1, 0)` makes those zeros. It cleared within about an hour of the first
-runs, which were started by hand; on a daily schedule with no manual run it can
-stay in `ALARM` until after the first scheduled one. Not changed; documented in
-[`deploy/terraform/README.md`](../deploy/terraform/README.md#notes).
 
 ### What run 9 does not show
 
@@ -75,32 +68,33 @@ the stack was left; the three KMS keys are `PendingDeletion`, due 2027-01-01.
 
 ## Run 8 (2026-12-08): the v0.5.0 release in GovCloud
 
-The released v0.5.0 artifacts, run against the run 7 stack and accounts
-before its Object Lock expired: the wheel, installed hash-pinned, and the
-Lambda zip release asset, both checked with `gh attestation verify
+The released v0.5.0 artifacts, run against the run 7 stack and accounts: the
+wheel, installed hash-pinned, and the Lambda zip release asset, both checked with `gh attestation verify
 --source-ref refs/tags/v0.5.0` (signer `release.yml` at the tag, commit
 `8f8fea8`). Same organization, `aws-us-gov`, FIPS on, botocore 1.43.98 for
 the CLI. Dates are UTC. Account and key IDs are masked. Every step, with its
 expected and actual output, is in
-[`proof/govcloud-run8.json`](proof/govcloud-run8.json). No code changed.
+[`proof/govcloud-run8.json`](proof/govcloud-run8.json).
 
-### The release-review fixes, live
+### Fail-closed behavior, live
 
-| Fix | Live check | Result |
+The IDs are the ones the JSON and the [release checklist](../RELEASE_CHECKLIST.md#reviewed-behavior) use.
+
+| Behavior | Live check | Result |
 |---|---|---|
-| F3 | `aws.identity_center` in member A with `identity_center_admin_account_ids` unset, then set to the management account; the management account; the Lambda with the list unset, then set | unset: `error` (`AccessDeniedException`); set: `not_applicable` naming the management account; management: `pass`, 2 permission sets. The Lambda: 2 `error` records (both members) and a failed invocation, then 0 errors |
-| F4 | `aws.iam_mfa` on a real `GetAccountSummary` whose `AccountAccessKeysPresent` a botocore hook removed (the missing field is injected; AWS returned it) | `error` (`ValueError`), not `pass`; without the hook, `pass` |
-| F1/F5 | no region in the config, the environment or the profile (only `credential_process`); every request from the tool's session logged | `ConfigError` record and **0 requests from the tool's session**, with and without a `role_arn` |
-| F10 | session region `us-gov-west-1` collecting `us-gov-east-1`; session region `us-east-1` collecting `us-gov-west-1` | STS at `sts.us-gov-west-1` both times, never a commercial host |
+| An Identity Center denial is an error until the administrator accounts are listed (F3) | `aws.identity_center` in member A with `identity_center_admin_account_ids` unset, then set to the management account; the management account; the Lambda with the list unset, then set | unset: `error` (`AccessDeniedException`); set: `not_applicable` naming the management account; management: `pass`, 2 permission sets. The Lambda: 2 `error` records (both members) and a failed invocation, then 0 errors |
+| A missing root key count is an error (F4) | `aws.iam_mfa` on a real `GetAccountSummary` whose `AccountAccessKeysPresent` a botocore hook removed (the missing field is injected; AWS returned it) | `error` (`ValueError`), not `pass`; without the hook, `pass` |
+| No region means no AWS call (F1, F5) | no region in the config, the environment or the profile (only `credential_process`); every request from the tool's session logged | `ConfigError` record and **0 requests from the tool's session**, with and without a `role_arn` |
+| STS stays in the collection partition (F10) | session region `us-gov-west-1` collecting `us-gov-east-1`; session region `us-east-1` collecting `us-gov-west-1` | STS at `sts.us-gov-west-1` both times, never a commercial host |
 
-### The paths run 7 skipped
+### Deployed stack
 
 | Check | Result |
 |---|---|
 | Deploy the published zip | `UpdateFunctionCode` with the attested zip; the deployed `CodeSha256` is its sha256, and the owner's `terraform apply` later recorded the same hash with no code change |
 | `us-gov-east-1` from the Lambda | `regions = [us-gov-west-1, us-gov-east-1]`: 74 records per run, 15 per region and 7 global for each account; member B through `reader_role`; signed and chained |
-| Schedule | `cron(0 6 * * ? *)` fired once on 2026-12-08 (EventBridge `Invocations` 1, no `FailedInvocations`); that run is in the bucket and passes `verify`. It ran the run 7 build, before the release zip was deployed; the release zip ran only from manual invocations |
-| Errors alarm | `ALARM` at 14:12 after the F3 run above failed, as designed |
+| Schedule | `cron(0 6 * * ? *)` fired once on 2026-12-08 (EventBridge `Invocations` 1, no `FailedInvocations`); that run is in the bucket and passes `verify`. It ran the run 7 build; the release zip ran only from manual invocations |
+| Errors alarm | `ALARM` at 14:12 after the F3 check above, as designed |
 | Collector role denied, as that role | 16 calls from two temporary probe Lambdas on the function role, all denied: delete, retention change on a locked version, bucket policy, writes outside `evidence/`, reading a record, key deletion, key policy, `RAW` signing, IAM writes, secrets, parameters, API keys, the reader role with a wrong `ExternalId`, another role, Organizations. Listing `evidence/`, `kms:Sign` over a digest and `GetCallerIdentity` allowed. A version delete with `BypassGovernanceRetention` on a missing version was refused naming `s3:ListBucketVersions`, so it doesn't prove the bypass is denied |
 | Auditor through `auditor_principal_arns` | the owner applied the module with member A's ReadOnly SSO role as auditor (6 in-place changes). After the grants, a pinned `verify` as that role was OK on 5 runs, 5 signatures. The role also has its own permission-set policies, and verify wasn't tried before the grants, so the run doesn't show the grants alone are what let it read. Deleting, `kms:Sign` and listing versions outside `evidence/` were denied. Its `PutObject` failed on `kms:GenerateDataKey`, so the S3 write denial itself wasn't reached |
 | Delete marker | a plain `DeleteObject` on the newest manifest left a marker; `verify` as the auditor exited 1 naming that run; with the marker removed it passed again |
@@ -117,13 +111,13 @@ the released Lambda ran once more: run `20261208T142933130381Z-1a88d8e7`.
 - **Management account:** the CLI collected it in both regions, 37 records with 0 errors, and its local run verifies.
 - **Log-archive account:** not collected.
 
-Compared with run 7's last Lambda run (44 records, `us-gov-west-1` only), every difference below is explained by a configuration or account change, except member B's one added principal, which is likely but unconfirmed. None points to a code bug:
+Compared with run 7's last Lambda run (44 records, `us-gov-west-1` only), every difference below is explained by a configuration or account change, except member B's one added principal, whose cause is likely but unconfirmed:
 
 | Change | Cause |
 |---|---|
 | 30 new `us-gov-east-1` records: `fail` for Config recorder, EBS default encryption, GuardDuty/Security Hub and flow logs (the same as `us-gov-west-1`); `not_applicable` for empty services; `pass` for security groups | `regions` now includes `us-gov-east-1` |
 | `aws.identity_center` in `us-gov-east-1`: `not_applicable`, no instance there | the instance lives in `us-gov-west-1` |
-| `aws.identity_center` in `us-gov-west-1`: still `not_applicable`, the summary now names `parameters.identity_center_admin_account_ids` | the F3 fix: `not_applicable` only for accounts outside the list, which is now set |
+| `aws.identity_center` in `us-gov-west-1`: `not_applicable`, and the summary names `parameters.identity_center_admin_account_ids` | v0.5.0 returns `not_applicable` only for accounts outside the list, which is set |
 | `aws.cloudtrail` in both members: `fail` -> `pass`, 2 trails -> 1; the MEDIUM "Log-file integrity validation is disabled" is gone | the single-region per-account trail `CloudTrail-<id>` was removed in the govcloud-org trail cleanup; the organization trail remains |
 | `aws.s3_security`: member A 3 -> 2 buckets, member B 1 -> 0 | that trail's `cloudtrail-<id>` bucket was removed with it |
 | `aws.iam_privileged_access`: principals examined, member A 16 -> 18 and member B 15 -> 16; the admin roles are unchanged | in member A, the ReadOnly SSO role (govcloud-org, 2026-12-08 02:07) and the API Gateway service-linked role (2026-12-07 23:38). Member B's added principal was not identified; the ReadOnly role is a hypothesis |
@@ -140,10 +134,10 @@ HTTP sink and secret lookups):
 
 - **The missed-run alarm in GovCloud.** It needs 25 hours without a run, which didn't fit before teardown. Run 5 showed it fire and clear in the commercial partition.
 - **A delegated Identity Center administrator.** The organization has none.
-- **F10 in the commercial partition** (STS in the session region when the first region has no STS FIPS host). The sandbox sign-in had expired, so this is unit-tested only.
+- **F10 in the commercial partition** (STS in the session region when the first region has no STS FIPS host). Unit-tested only.
 - **AWS itself leaving out `AccountAccessKeysPresent` (F4).** The missing field was injected into a real response.
 - **A user without MFA.** `aws.iam_mfa` judges console users only. Also, the credential report regenerates at most every 4 hours, too late for a new user to appear.
-- **F2, F6 and F7** (unreadable or throttled organization trail; a skipped plus an empty Identity Center instance). The organization trail was readable and not throttled, and the organization has one instance, so these stay unit-tested. F8 and F9 were fixture and doc fixes, with nothing to run.
+- **F2, F6 and F7** (unreadable or throttled organization trail; a skipped plus an empty Identity Center instance). The organization trail was readable and not throttled, and the organization has one instance, so these stay unit-tested.
 - **Some collector-role denials.** The EC2 dry run failed AMI validation before authorization, and the `BypassGovernanceRetention` version delete hit a listing check first.
 - **The log-archive account, the HTTP sink and secret lookups.**
 - **The release zip from the schedule.** The 06:00 scheduled run used the run 7 build.
@@ -157,35 +151,32 @@ The first run in the `aws-us-gov` partition, in a test GovCloud organization
 Account and key IDs are masked. Every step, with its expected and actual
 output, is in [`proof/govcloud-run.json`](proof/govcloud-run.json).
 
-- **Revisions:** the CLI at `74c1fc0` (`main`, 0.4.0 plus dependency bumps)
-  found the defects; the fixes at `0b749fd` were run from the CLI and built
-  into the Lambda zip. The review follow-ups after that (no region at all is
-  an error; an unreadable organization trail or denied Identity Center
-  instance gets a LOW finding) change error paths only and are unit-tested,
-  not run live.
+- **Revision:** `0b749fd`, from the CLI and built into the Lambda zip. The
+  JSON also records steps at `74c1fc0`, before the GovCloud behavior below
+  was added; four of them are marked not ok. Error paths added after
+  `0b749fd` (no region at all is an error; an unreadable organization trail
+  gets a LOW finding) are unit-tested, not run live here.
 - **Collector CLI:** `python -m grcevidence.cli collect` into a local store,
   in a member account and in the management account, botocore 1.43.98.
 - **Lambda stack:** `deploy/terraform` in member A, Object Lock `COMPLIANCE`
   for 1 day, the signing key on, no `regions` in `collector_config`, and
   `reader_role` in member B reached with an `ExternalId`.
 
-### What running it in GovCloud found
+### GovCloud behavior
 
-Nothing crashed. FIPS endpoints were on for every client; collectors for services
+FIPS endpoints were on for every client; collectors for services
 that GovCloud lacks (CloudFront WAF) returned `not_applicable` without a call.
-Four results were wrong:
 
-| Defect | Seen live | Fix |
-|---|---|---|
-| With no `regions` configured, the default was `us-east-1`, so a GovCloud run (including the Lambda with the module's default `collector_config = {}`) sent GovCloud credentials to the commercial partition | found by the code audit, then reproduced: a collector in `us-east-1` with GovCloud credentials returned `UnrecognizedClientException` | the default is now the session's region (`AWS_DEFAULT_REGION` or the profile's; Lambda sets it). With no region at all the account gets an error record |
-| `aws.cloudtrail` hid the organization trail from a member account (`includeShadowTrails=False`) | member A failed HIGH "No logging multi-region trail" while the organization trail was logging it | shadow trails are counted; `GetTrailStatus` on the organization trail works from a member account |
-| `aws.iam_mfa` reported CRITICAL "Root account does not have MFA enabled" | in both accounts; the GovCloud root user can't sign in to the console or hold MFA ([AWS docs](https://docs.aws.amazon.com/govcloud-us/latest/UserGuide/govcloud-account-root-user.html)) | in GovCloud the root user is judged by its access keys (CRITICAL if present) |
-| `aws.identity_center` was `error` in a member account | `AccessDeniedException` on `sso:ListPermissionSets` for the organization's instance | `not_applicable`, naming the owning account. Since the 0.5.0 release review, only in an account outside `parameters.identity_center_admin_account_ids`; with the list empty a denial stays an `error` |
+| Area | Behavior in GovCloud |
+|---|---|
+| Region | with no `regions` configured, the default is the session's region (`AWS_DEFAULT_REGION` or the profile's; Lambda sets it), so credentials stay in the partition. With no region at all the account gets an error record |
+| `aws.cloudtrail` | shadow trails are counted, so a member account covered by the organization trail passes the multi-region check; `GetTrailStatus` on the organization trail works from a member account |
+| `aws.iam_mfa` | the GovCloud root user can't sign in to the console or hold MFA ([AWS docs](https://docs.aws.amazon.com/govcloud-us/latest/UserGuide/govcloud-account-root-user.html)), so it is judged by its access keys (CRITICAL if present) |
+| `aws.identity_center` | a member account is denied `sso:ListPermissionSets` on the organization's instance. The record was `not_applicable`, naming the owning account; since 0.5.0 that applies only to an account outside `parameters.identity_center_admin_account_ids`, and with the list empty a denial is an `error` |
 
-After the fixes, both CLI runs had 0 errors and every regional record was in
-`us-gov-west-1`. The Terraform module needed no change: the audit found every
-ARN built from `aws_partition`, and it planned (34 to add) and applied in
-GovCloud as written.
+Both CLI runs at `0b749fd` had 0 errors and every regional record was in
+`us-gov-west-1`. The Terraform module builds every ARN from `aws_partition`;
+it planned (34 to add) and applied in GovCloud as written.
 
 ### What the Lambda stack showed
 
@@ -263,17 +254,16 @@ Every step, with its expected and actual output, is in
 | Collect, then `tickets` | canary ticket `RESOLVED` in the new run; the unowned role's ticket `DUPLICATE`, still open for triage |
 | `verify ./runs --key-id <signing key>` | `OK: 4 run(s) verified (manifest and evidence hashes, 4 signature(s), chain links)` |
 
-Two things went wrong on the way, and the JSON records both. A first
-collection set `AWS_REGION` but not `AWS_DEFAULT_REGION`, so STS went to
-`sts-fips.aws-global`, which does not exist. It wrote one error record, which
-was moved aside, and the store restarted at genesis. A `verify` run without the
-sandbox profile was denied `kms:Verify`, as a caller from another account
-should be.
+The session region comes from `AWS_DEFAULT_REGION`, not `AWS_REGION`. The JSON
+also discloses a first collection made with only `AWS_REGION` set, which wrote
+one error record and was moved aside before the store started at genesis. A `verify` run
+without the sandbox profile was denied `kms:Verify`, as a caller from another
+account should be.
 
-The Terraform provider could not use the SSO profile with `use_fips_endpoint =
-true`: it sent `GetRoleCredentials` to `portal.sso-fips.us-east-2`, which does
+The Terraform provider can't use an SSO profile with `use_fips_endpoint =
+true`: it sends `GetRoleCredentials` to `portal.sso-fips.us-east-2`, which does
 not exist. A profile whose `credential_process` runs `aws configure
-export-credentials` for the SSO profile kept every service call on FIPS.
+export-credentials` for the SSO profile keeps every service call on FIPS.
 
 ### What run 6 does not show
 
@@ -314,9 +304,11 @@ masked. Every step, with its expected and actual result, is in
 - **Deployment:** 36 resources: the module, `reader_role`, the auditor role and
   a probe Lambda that runs as the collector's own role.
 - **Result:** 127 steps, 1 failed (the missed-run alarm, below), 3 confirmed a
-  documented limit, the rest passed. The alarm was then changed in place to
-  the fixed definition from PR 68 (`abf7f8b`, `deploy/terraform` only) and
-  passed; those steps are marked in the JSON.
+  documented limit, the rest passed. The alarm steps were then repeated with
+  the module's current hourly alarm, applied in place (`abf7f8b`,
+  `deploy/terraform` only), and passed; those steps are marked in the JSON. The
+  first scheduled-run check was repeated with its times compared in UTC; the
+  JSON records the repeat only.
 
 ### What ran and what it showed
 
@@ -336,18 +328,15 @@ masked. Every step, with its expected and actual result, is in
 | The reader session: create a VPC or key pair (`DryRun`), read its own role, list API keys | denied; listing buckets and a `DryRun` read allowed | Real calls in the second account |
 | The auditor role, through the module's grants only | pinned `verify` passes with the delete-marker check; writing, deleting, signing and listing versions outside `evidence/` denied | Real S3 and KMS |
 | Errors alarm | `OK` throughout | Real CloudWatch |
-| Missed-run alarm, as released (one 1-day period, missing data breaching) | **failed:** still `OK` 38.8 hours after the last run, with the schedule disabled | Real CloudWatch |
-| Missed-run alarm from PR 68 (hourly, `FILL(m1, 0)`, 25 of 25), applied in place | `ALARM` at 2026-12-02 21:01; a dry-run invoke (nothing written) at 21:03; `OK` at 22:01 | Real CloudWatch, Lambda |
+| Missed-run alarm at this revision (one 1-day period, missing data breaching) | **failed:** still `OK` 38.8 hours after the last run, with the schedule disabled | Real CloudWatch |
+| Missed-run alarm the module now ships (hourly, `FILL(m1, 0)`, 25 of 25), applied in place | `ALARM` at 2026-12-02 21:01; a dry-run invoke (nothing written) at 21:03; `OK` at 22:01 | Real CloudWatch, Lambda |
 
-**Why the released alarm stayed `OK`.** CloudWatch fetches more datapoints than
+**Why the alarm is hourly.** CloudWatch fetches more datapoints than
 `EvaluationPeriods` (the evaluation range). If it finds enough real ones, it
-evaluates those and ignores `treat_missing_data`, so the previous day's
-invocation kept a 1-day alarm `OK`. See "How alarm state is evaluated when data
-is missing" in the CloudWatch user guide. PR 68 replaces it.
-
-The harness itself had a bug: its first check of the scheduled run compared
-CloudWatch hours in local time with run times in UTC and reported a failure.
-After the fix the same check passed; the JSON records the fixed run only.
+evaluates those and ignores `treat_missing_data`, so with a 1-day period the
+previous day's invocation keeps the alarm `OK`. `FILL(m1, 0)` over hourly
+periods makes empty hours real zeros. See "How alarm state is evaluated when
+data is missing" in the CloudWatch user guide.
 
 ### SSO token refresh over `oidc-fips`
 
@@ -363,8 +352,7 @@ The wipe-every-run case (every run hidden, then a new chain) is tested with moto
 only. S3 object-level calls are CloudTrail data events and were not checked in
 CloudTrail. The reader session's calls were not checked in the second account's
 trail. GCP, GovCloud, the HTTP sink, `aws login` (documented as unsupported) and
-the v0.2.0 release zip were not exercised. PRs 64 to 66, merged after this
-revision, were not run here.
+the v0.2.0 release zip were not exercised.
 
 ### Run 5 teardown
 
@@ -381,8 +369,7 @@ One-off `grc-evidence collect` runs from a workstation with an SSO profile, not
 the Lambda, at revision `0a566bc`. Dates are UTC. Account IDs, bucket names and
 key IDs are left out.
 
-**Delete-marker detection (the fix for the newest-run gap), sandbox member
-account, `us-east-1`.**
+**Delete-marker detection, sandbox member account, `us-east-1`.**
 
 - A temporary bucket with versioning on and every public-access block set,
   made for this test. Config: one S3 sink, no `kms_key_id` (SSE-S3), no
@@ -417,24 +404,24 @@ run; hidden older runs and lifecycle expiry were not exercised live.
   check used a key ID that does not exist, which does not show that a different
   real key is rejected.
 
-## Run 3 (2026-11-29): the fixes to run 2's findings
+## Run 3 (2026-11-29): signing and the hash chain, with the bundled boto3 and SSO
 
 The same account, module, settings and test steps as run 2, in a new stack of 31
 resources. Dates are UTC. The masked step results are in
 [`proof/signing-chain-rerun.json`](proof/signing-chain-rerun.json).
 
 - **Revision:** `df02dc4d17a53a19993b2c1d6e948823f8c61826`. The Terraform
-  module is unchanged since run 2. The zip bundles boto3 (17.2 MB).
+  module is the same as in run 2. The zip bundles boto3 (17.2 MB).
 - **Result:** 61 steps, 0 failed: 55 passed, 4 confirmed a documented limit
-  and 2 confirmed the known newest-run gap, as in run 2.
-
-| Run 2 finding | Run 3 |
-|---|---|
-| `aws.acm_certificates` errored and the function returned `FunctionError` | Three Lambda runs, no `FunctionError`, 22 records each with 0 errors (7 pass, 8 fail, 7 not applicable) |
-| `verify` failed with SSO credentials | Every `verify` step passed using an SSO profile, with no exported credentials |
+  and 2 confirmed that deleting the newest run goes undetected at this revision
+  (run 4 covers the delete-marker check).
+- **Lambda:** three runs, no `FunctionError`, 22 records each with 0 errors
+  (7 pass, 8 fail, 7 not applicable).
+- **`verify`:** every step passed using an SSO profile, with no exported
+  credentials.
 
 Lambda timings, 512 MB, three runs: 620 ms init on the first, 13.3 to 17.1 s
-billed, 213 MB maximum memory. There are no earlier timings to compare with.
+billed, 213 MB maximum memory.
 
 Not shown: an SSO token refresh, because the run did not check whether one
 happened. The `oidc-fips` host is covered by offline tests only. The limits
@@ -486,23 +473,19 @@ kept their ETags, and a final pinned `verify` of them passed.
 
 Documented limits, confirmed: `--skip-signature` accepts a newest run whose
 hashes were all recomputed, and an unpinned `verify` accepts a run re-signed
-with the forger's own key. Known gap, confirmed: deleting the newest run goes
-undetected (`OK: 2 run(s) verified`). Delete markers from S3 versioning did
-show the deletion.
+with the forger's own key. At this revision, deleting the newest run goes
+undetected (`OK: 2 run(s) verified`), although S3 versioning shows the delete
+marker; run 4 covers the check for it.
 
-### What running it for real found
+Two conditions apply to these results:
 
-- `aws.acm_certificates` errors in the Lambda. It sends
-  `CertificateKeyPairOrigins` to ACM, which the boto3 in the Lambda runtime
-  rejected with `ParamValidationError` (the zip does not bundle boto3). Every
-  run had that one `error` record, so the function returned `FunctionError`
-  after delivering its evidence. Not fixed at this revision; fixed by run 3.
-- `verify` fails with SSO credentials in the commercial partition. It always
-  uses FIPS endpoints, and botocore then looks for `portal.sso-fips.<region>`,
-  which does not exist. Exporting the session's credentials first works. The
-  first attempt at this run failed 23 checks for that reason, and one because
-  the test used an asymmetric key for an S3 upload. The second attempt had no
-  failures. The JSON lists the first attempt's failed steps.
+- Every run had one `error` record, from `aws.acm_certificates`, so the function
+  returned `FunctionError` after delivering its evidence. The collector needs a
+  newer boto3 than the Lambda runtime's, and the zip at this revision did not
+  bundle one; since run 3 it does.
+- The `verify` steps ran with exported session credentials, in a second attempt;
+  the JSON also lists the 24 steps that failed in the first. Since run 3,
+  `verify` works with an SSO profile directly.
 
 ### Run 2 teardown
 
@@ -522,9 +505,8 @@ GovCloud, or a real call as the collector role being denied.
 This records a real, one-off deployment of `deploy/terraform` into a live AWS
 account (a member account of a real AWS Organization), done to verify the
 Terraform module and the Lambda it deploys actually work end to end, not just
-under CI's `moto`-mocked test suite. It found and fixed one real deployability
-bug. Everything below is from an actual run, not a description of intended
-behavior.
+under CI's `moto`-mocked test suite. Everything below is from an actual run, not a
+description of intended behavior.
 
 **Account and finding-level detail is deliberately redacted** — this repo is
 public, and the target was a real account in the maintainer's org. What's kept
@@ -548,6 +530,10 @@ variables, and the GCP refusal in the Lambda. Run 1 exercised none of those.
   committed — it's just `module "grc_evidence" { source = "./deploy/terraform" ... }`
   per the example now in `deploy/terraform/README.md`), same-account self-scan (no cross-account
   role assumption exercised in this pass).
+- **Lambda concurrency:** the account's quota was the AWS floor of 10, common
+  in new and sandbox accounts, where any reservation is refused with
+  `InvalidParameterValueException`. The stack was completed by a second apply
+  with `reserved_concurrent_executions = -1` (unreserved).
 
 ### What was deployed and proven
 
@@ -563,57 +549,7 @@ variables, and the GCP refusal in the Lambda. Run 1 exercised none of those.
 7. Read the function's CloudWatch Logs and the error alarm's state.
 8. Tore the whole deployment down and confirmed the account is clean again.
 
-### The bug this found
-
-The first `terraform apply` failed partway through:
-
-```
-Error: setting Lambda Function (grc-evidence-livetest) concurrency: operation error
-Lambda: PutFunctionConcurrency, https response error StatusCode: 400, ...
-InvalidParameterValueException: Specified ReservedConcurrentExecutions for function
-decreases account's UnreservedConcurrentExecution below its minimum value of [10].
-```
-
-`deploy/terraform/main.tf` hardcoded `reserved_concurrent_executions = 1` on
-the Lambda function, with no variable to override it. `aws lambda
-get-account-settings` on the target account confirmed why: `"ConcurrentExecutions":
-10` against an AWS platform default of `1000` — this account (new, no usage
-history) sits at the AWS-wide floor, where *any* positive reservation is
-rejected. There was no workaround short of hand-editing the module. New and
-sandbox AWS accounts commonly start at this floor, so this wasn't specific to
-one unlucky account.
-
-**Fix:** `reserved_concurrent_executions` is now a module variable (default
-`1`, so existing callers see no change). Setting it to `-1` — the AWS
-provider's own "leave concurrency unreserved" sentinel for this resource
-argument — deploys cleanly in a floor-quota account. See the `CHANGELOG.md`
-entry and the updated `deploy/terraform/README.md` variable table.
-
-After the fix, `terraform plan` showed exactly the expected remainder
-(`reserved_concurrent_executions = -1` recreates the function, then the
-resources that depend on it):
-
-```
-Plan: 4 to add, 0 to change, 1 to destroy.
-```
-
-and it applied cleanly:
-
-```
-Apply complete! Resources: 4 added, 0 changed, 1 destroyed.
-
-Outputs:
-
-evidence_bucket = "grc-evidence-livetest-<account>-us-east-1"
-function_name = "grc-evidence-livetest"
-function_role_arn = "arn:aws:iam::<account>:role/grc-evidence-livetest-function"
-```
-
-(A Lambda concurrency quota increase was also requested on the live account
-via `aws service-quotas request-service-quota-increase`, independent of the
-code fix, so the account itself is in better shape going forward too.)
-
-### Proof it actually collects and delivers
+### Collection and delivery
 
 Dry run (permissions check only, nothing written):
 

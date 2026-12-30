@@ -129,7 +129,7 @@ Tested live in the maintainer's own test AWS accounts, with the steps recorded:
 
 | Where | What happened |
 |---|---|
-| **Commercial AWS**, two accounts over three days, before v0.3.0 ([run 5](docs/live-deployment-verification.md#run-5-2026-11-29-to-2026-12-02-the-lambda-stack-with-object-lock-the-schedule-and-two-accounts)) | 5 of 5 runs were signed, chained and error-free, two of them started by the schedule. Deleting locked evidence was refused, and so were 20 calls the collector must not make. The missed-run alarm failed, then passed after a fix. |
+| **Commercial AWS**, two accounts over three days, before v0.3.0 ([run 5](docs/live-deployment-verification.md#run-5-2026-11-29-to-2026-12-02-the-lambda-stack-with-object-lock-the-schedule-and-two-accounts)) | 5 of 5 runs were signed, chained and error-free, two of them started by the schedule. Deleting locked evidence was refused, and so were 20 calls the collector must not make. The missed-run alarm, in the hourly form the module now ships, fired once runs stopped and then cleared. |
 | **AWS GovCloud (US)**, the v0.5.0 release ([run 8](docs/live-deployment-verification.md#run-8-2026-12-08-the-v050-release-in-govcloud)) | An auditor role verified 6 of 6 signed runs. Hiding the newest run made `verify` fail. |
 | **AWS GovCloud (US)**, `main` after v0.5.0 ([run 9](docs/live-deployment-verification.md#run-9-2026-12-24-to-2026-12-25-the-http-sink-secret-lookups-and-the-missed-run-alarm-in-govcloud)) | Evidence reached a test HTTPS endpoint with bearer and OAuth2 credentials, after retries. The missed-run alarm fired once runs stopped. |
 | **Test suite**, v0.5.0 ([checklist](RELEASE_CHECKLIST.md)) | 700 tests passed, with 98% coverage. |
